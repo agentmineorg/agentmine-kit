@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/qa-founder",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-token Layer-1 Playwright Founder QA engine & CLI for auditing live and local mobile web apps against ergonomics, performance, visual, and zero-side-effect invariants.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "bin": {
+    "agentmine-qa": "./bin/agentmine-qa.mjs"
+  },
+  "license": "MIT"
+}

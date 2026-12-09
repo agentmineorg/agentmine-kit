@@ -1,0 +1,94 @@
+/* @agentmine/vertical-player — Zero-Tap-Highlight Mobile Vertical Player Chassis */
+
+.vp-stage,
+.vp-stage * {
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+.vp-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  /* Deliberately NO cursor:pointer — avoids Firefox Android full-screen orange tap highlight! */
+}
+
+.vp-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #000;
+  transform: translateZ(0);
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.vp-video.vp-standby {
+  z-index: 1;
+  opacity: 1;
+  pointer-events: none;
+}
+
+.vp-video.vp-active {
+  z-index: 2;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.vp-video.vp-compare-overlay {
+  z-index: 3 !important;
+  opacity: 1;
+  pointer-events: none !important;
+}
+
+/* Modal hit-test isolation: mobile long-press / text selection never hits <video> behind a bottom sheet */
+body.vp-modal-open .vp-stage,
+body.vp-modal-open .vp-video {
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+/* 2px TikTok-style hairline scrubber (Chromium + Firefox Android) */
+.vp-scrubber {
+  width: 100%;
+  height: 2px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  outline: none;
+}
+
+.vp-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.vp-scrubber::-moz-range-track {
+  height: 2px;
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+.vp-scrubber::-moz-range-progress {
+  height: 2px;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 999px;
+}
+
+.vp-scrubber::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+}

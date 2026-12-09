@@ -1,0 +1,11 @@
+{
+  "name": "@agentmine/colab-runner",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Safe Google Colab GPU runner with 4-layer anti-leak protection (in-VM runtime.unassign deadman switch, startup sweeper, periodic watchdog, emergency stop), per-clip VRAM-cached batch execution, and rolling benchmark telemetry.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "license": "MIT"
+}

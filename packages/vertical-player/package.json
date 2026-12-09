@@ -1,0 +1,12 @@
+{
+  "name": "@agentmine/vertical-player",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Lightweight mobile vertical video player chassis: pre-warmed lockstep multi-track deck (<16ms quality flip), uninterrupted audioMaster 60Hz sync, split-screen A/B comparator, TikTok hairline scrubber, and Firefox Android zero-tap-highlight CSS.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./styles.css": "./src/vertical-player.css"
+  },
+  "license": "MIT"
+}

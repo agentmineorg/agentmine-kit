@@ -1,0 +1,11 @@
+{
+  "name": "@agentmine/autonomy-core",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Glass-Box L1/L2/L3 decision ladder, causal audit ledger, declarative UI patch sanitizer, autonomy mode controller, and multi-tenant RBAC engine.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "license": "MIT"
+}
