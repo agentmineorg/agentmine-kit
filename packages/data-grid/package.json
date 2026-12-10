@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/data-grid",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 SQL-for-humans data engine & progressive-disclosure UI for tables and mobile card lists: universal search, typed column filters, multi-column sort, group-by aggregates, configurable pagination, bulk actions, and CSV/JSON export.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./query": "./src/query-engine.mjs",
+    "./ui": "./src/grid-ui.mjs",
+    "./styles.css": "./src/data-grid.css"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,247 @@
+/* @agentmine/data-grid — Mobile-first progressive-disclosure SQL table/card styles */
+.ag-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ag-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ag-search {
+  flex: 1;
+  min-width: 0;
+  background: rgba(9, 13, 24, 0.9);
+  color: inherit;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+
+.ag-btn {
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.72);
+  color: inherit;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ag-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ag-btn.active,
+.ag-btn-primary {
+  background: rgba(2, 132, 199, 0.28);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+
+.ag-btn-danger {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+
+.ag-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ag-pill {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.6);
+  color: #94a3b8;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ag-pill.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+
+.ag-drawer {
+  background: rgba(9, 13, 24, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ag-drawer-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+
+.ag-filter-grid,
+.ag-drawer-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 6px;
+}
+
+.ag-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.ag-field input,
+.ag-field select {
+  background: rgba(15, 23, 42, 0.9);
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 7px;
+  padding: 5px 7px;
+  font-size: 11.5px;
+  min-width: 0;
+  width: 100%;
+}
+
+.ag-drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.ag-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 11px;
+}
+
+.ag-bulk-bar.has-selection {
+  background: rgba(2, 132, 199, 0.14);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.ag-bulk-label {
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.ag-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ag-chk {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #38bdf8;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ag-group {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 9px;
+  padding: 6px 8px;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.ag-group-head {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #7dd3fc;
+  margin-bottom: 6px;
+}
+
+.ag-empty {
+  margin: 4px 0;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.ag-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 11px;
+}
+
+.ag-page-info {
+  color: #94a3b8;
+}
+
+.ag-page-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ag-page-btn {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+
+.ag-page-input {
+  width: 44px;
+  background: rgba(9, 13, 24, 0.9);
+  color: inherit;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 6px;
+  padding: 2px 4px;
+  font-size: 11px;
+  text-align: center;
+}
+
+.ag-page-of {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.ag-page-size {
+  background: rgba(9, 13, 24, 0.9);
+  color: inherit;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 6px;
+  padding: 3px 5px;
+  font-size: 11px;
+}

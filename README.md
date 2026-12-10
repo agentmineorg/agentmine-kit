@@ -12,11 +12,12 @@ Instead of repeating 40+ LLM debugging turns across every vertical app (mobile e
 | [`@agentmine/autonomy-core`](./packages/autonomy-core) | Glass-Box `DecisionLadder` (L1 → L2 → L3 with daily budget caps), `CausalAuditLedger` (finding + fix timestamps + causal link), `sanitizeUiPatch`, `AutonomyModeController`, and `createRbacEngine`. |
 | [`@agentmine/colab-runner`](./packages/colab-runner) | Safe Google Colab GPU batch runner with 4-layer anti-leak protection (`google.colab.runtime.unassign()`, startup sweeper, periodic watchdog, emergency stop), short per-item `colab exec` calls with persistent VRAM caching, calibrated `T4`/`L4` cost-benefit selector, and rolling 10-run benchmarks. |
 | [`@agentmine/vertical-player`](./packages/vertical-player) | App-agnostic mobile vertical video player chassis: pre-warmed lockstep multi-track deck (`<16ms` quality flip), uninterrupted `audioMaster` 60 Hz sync, modal `<video>` hit-test isolation, 2px TikTok hairline scrubber, and zero Firefox Android tap-highlight CSS. |
+| [`@agentmine/data-grid`](./packages/data-grid) | Zero-dependency SQL-for-humans query engine & progressive-disclosure UI for tables and mobile card lists: universal search (`WHERE`), typed column filters, multi-column `ORDER BY`, `GROUP BY` + aggregates, configurable `LIMIT`/`OFFSET` pagination (first/prev/jump/next/last), bulk select + bulk update/delete, and CSV/JSON export. |
 
 ## Quick Usage
 
 ```bash
-# Run all Layer-1 unit tests across the 4 packages
+# Run all Layer-1 unit tests across the 5 packages
 npm test
 
 # Audit any deployed mobile web app live ($0 tokens)
