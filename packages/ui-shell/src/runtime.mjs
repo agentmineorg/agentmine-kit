@@ -29,7 +29,72 @@ export function normalizePrefs(input = {}) {
   };
 }
 
+export const UI_COOKIE_NAME = 'am_ui';
+
+function readCookieUiPrefs(doc = globalThis.document) {
+  try {
+    const raw = String(doc?.cookie || '');
+    const m = /(?:^|;\s*)am_ui=([^;]+)/.exec(raw);
+    if (!m) return null;
+    const [theme, skin, hand] = decodeURIComponent(m[1]).split('|');
+    if (!VALID_THEMES.includes(theme) && !VALID_SKINS.includes(skin)) return null;
+    return normalizePrefs({ theme, skin, hand });
+  } catch {
+    return null;
+  }
+}
+
+function writeCookieUiPrefs(clean, doc = globalThis.document, loc = globalThis.location) {
+  try {
+    if (!doc) return;
+    const host = String(loc?.hostname || '').toLowerCase();
+    const isAgentMine = host === 'agentmine.org' || host.endsWith('.agentmine.org');
+    const val = encodeURIComponent(`${clean.theme}|${clean.skin}|${clean.hand}`);
+    const parts = [`${UI_COOKIE_NAME}=${val}`, 'Path=/', 'SameSite=Lax', 'Max-Age=31536000'];
+    if (isAgentMine) {
+      parts.push('Domain=.agentmine.org');
+      parts.push('Secure');
+    }
+    doc.cookie = parts.join('; ');
+  } catch {}
+}
+
+function readQueryUiPrefs(loc = globalThis.location, hist = globalThis.history) {
+  try {
+    if (!loc?.search) return null;
+    const params = new URLSearchParams(loc.search);
+    const raw = params.get('ui');
+    if (!raw) return null;
+    const [theme, skin, hand] = raw.split(',');
+    const parsed = normalizePrefs({ theme, skin, hand });
+    params.delete('ui');
+    const cleanSearch = params.toString();
+    const cleanUrl = loc.pathname + (cleanSearch ? `?${cleanSearch}` : '') + (loc.hash || '');
+    if (hist?.replaceState) hist.replaceState(null, '', cleanUrl);
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function buildUiQueryParam(prefs = null) {
+  const p = prefs ? normalizePrefs(prefs) : loadUiPrefs();
+  return `${p.theme},${p.skin},${p.hand}`;
+}
+
 export function loadUiPrefs(storageKey = 'agentmine_ui_prefs_v1', storage = globalThis.localStorage) {
+  const fromQuery = readQueryUiPrefs();
+  if (fromQuery) {
+    saveUiPrefs(fromQuery, storageKey, storage);
+    return fromQuery;
+  }
+  const fromCookie = readCookieUiPrefs();
+  if (fromCookie) {
+    try {
+      storage?.setItem?.(storageKey, JSON.stringify(fromCookie));
+    } catch {}
+    return fromCookie;
+  }
   try {
     const raw = storage?.getItem?.(storageKey);
     if (!raw) return { ...DEFAULT_PREFS };
@@ -44,6 +109,7 @@ export function saveUiPrefs(prefs, storageKey = 'agentmine_ui_prefs_v1', storage
   try {
     storage?.setItem?.(storageKey, JSON.stringify(clean));
   } catch {}
+  writeCookieUiPrefs(clean);
   return clean;
 }
 
