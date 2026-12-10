@@ -189,7 +189,7 @@ export function createDataGrid(container, config = {}) {
     const drawerBtn = document.createElement('button');
     drawerBtn.type = 'button';
     drawerBtn.className = `ag-btn ag-power-btn${state.drawerOpen || powerCount > 0 ? ' active' : ''}`;
-    drawerBtn.textContent = powerCount > 0 ? `⚙️ Filters (${powerCount})` : '⚙️ Filter';
+    drawerBtn.textContent = powerCount > 0 ? `Filters (${powerCount})` : 'Filter';
     drawerBtn.title = 'Filter by column, multi-column sort, group, or export';
     drawerBtn.addEventListener('click', () => {
       state.drawerOpen = !state.drawerOpen;
@@ -491,7 +491,7 @@ export function createDataGrid(container, config = {}) {
       const csvBtn = document.createElement('button');
       csvBtn.type = 'button';
       csvBtn.className = 'ag-btn';
-      csvBtn.textContent = '⬇ Export CSV';
+      csvBtn.textContent = 'Export CSV';
       csvBtn.addEventListener('click', () => {
         const rowsToExport = state.selectedIds.size > 0
           ? lastResult.filteredRows.filter((r, i) => state.selectedIds.has(getRowId(r, i)))
@@ -502,7 +502,7 @@ export function createDataGrid(container, config = {}) {
       const jsonBtn = document.createElement('button');
       jsonBtn.type = 'button';
       jsonBtn.className = 'ag-btn';
-      jsonBtn.textContent = '⬇ Export JSON';
+      jsonBtn.textContent = 'Export JSON';
       jsonBtn.addEventListener('click', () => {
         const rowsToExport = state.selectedIds.size > 0
           ? lastResult.filteredRows.filter((r, i) => state.selectedIds.has(getRowId(r, i)))
@@ -603,7 +603,7 @@ export function createDataGrid(container, config = {}) {
       if (state.selectedIds.size === 0) state.confirmingActionIdx = null;
 
       const pc = countActivePowerControls();
-      drawerBtn.textContent = pc > 0 ? `⚙️ Filters (${pc})` : '⚙️ Filter';
+      drawerBtn.textContent = pc > 0 ? `Filters (${pc})` : 'Filter';
       drawerBtn.classList.toggle('active', state.drawerOpen || pc > 0);
       renderActiveChips();
 

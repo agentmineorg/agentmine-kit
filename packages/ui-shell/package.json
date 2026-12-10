@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/ui-shell",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 adaptive UI shell: Dark/Light mode, 6 familiar skins (X, TikTok, Google, Reddit, Facebook, Microsoft), Left/Right thumb-arc handedness with bottom-bar swipe gesture, scroll-aware auto-hiding chrome, and monochrome SVG icons.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./runtime": "./src/runtime.mjs",
+    "./icons": "./src/icons.mjs",
+    "./styles.css": "./src/tokens.css"
+  },
+  "license": "MIT"
+}

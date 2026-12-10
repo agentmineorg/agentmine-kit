@@ -1,0 +1,367 @@
+/* @agentmine/ui-shell — Reusable Layer-1 Multi-Skin, Dark/Light, Thumb-Arc & Scroll-Chrome System */
+
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --radius-card: 14px;
+  --radius-btn: 999px;
+  --radius-input: 10px;
+  --radius-pill: 999px;
+  --shadow-card: none;
+  --topbar-h: 48px;
+}
+
+/* ==================== 1. X (Default: Pure Black / Crisp White, #1d9bf0) ==================== */
+:root,
+:root[data-skin="x"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #000000;
+  --surface-2: #16181c;
+  --hover: rgba(231, 233, 234, 0.06);
+  --border: #2f3336;
+  --text: #e7e9ea;
+  --muted: #71767b;
+  --accent: #1d9bf0;
+  --accent-soft: rgba(29, 155, 240, 0.14);
+  --accent-text: #ffffff;
+  --ok: #00ba7c;
+  --ok-bg: rgba(0, 186, 124, 0.14);
+  --warn: #ffd400;
+  --warn-bg: rgba(255, 212, 0, 0.14);
+  --danger: #f4212e;
+  --danger-bg: rgba(244, 33, 46, 0.14);
+  --chrome-bg: rgba(0, 0, 0, 0.72);
+  --radius-card: 14px;
+  --radius-btn: 999px;
+  --radius-input: 10px;
+  --shadow-card: none;
+}
+:root[data-skin="x"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f7f9f9;
+  --hover: rgba(15, 20, 25, 0.05);
+  --border: #eff3f4;
+  --text: #0f1419;
+  --muted: #536471;
+  --accent: #1d9bf0;
+  --accent-soft: rgba(29, 155, 240, 0.12);
+  --accent-text: #ffffff;
+  --ok: #008a5c;
+  --ok-bg: rgba(0, 138, 92, 0.1);
+  --warn: #9a6700;
+  --warn-bg: rgba(212, 167, 44, 0.14);
+  --danger: #d91c2b;
+  --danger-bg: rgba(217, 28, 43, 0.1);
+  --chrome-bg: rgba(255, 255, 255, 0.78);
+  --radius-card: 14px;
+  --radius-btn: 999px;
+  --radius-input: 10px;
+  --shadow-card: none;
+}
+
+/* ==================== 2. TIKTOK (Charcoal / White, Crimson #fe2c55) ==================== */
+:root[data-skin="tiktok"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #121212;
+  --surface-2: #1f1f23;
+  --hover: rgba(255, 255, 255, 0.07);
+  --border: #2a2a2e;
+  --text: #ffffff;
+  --muted: #a1a1aa;
+  --accent: #fe2c55;
+  --accent-soft: rgba(254, 44, 85, 0.16);
+  --accent-text: #ffffff;
+  --ok: #25d366;
+  --ok-bg: rgba(37, 211, 102, 0.14);
+  --warn: #facc15;
+  --warn-bg: rgba(250, 204, 21, 0.14);
+  --danger: #ff4d6d;
+  --danger-bg: rgba(254, 44, 85, 0.18);
+  --chrome-bg: rgba(18, 18, 18, 0.72);
+  --radius-card: 12px;
+  --radius-btn: 8px;
+  --radius-input: 8px;
+  --shadow-card: none;
+}
+:root[data-skin="tiktok"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #f8f8f8;
+  --surface: #ffffff;
+  --surface-2: #f1f1f2;
+  --hover: rgba(22, 24, 35, 0.05);
+  --border: #e3e3e6;
+  --text: #161823;
+  --muted: #6e707a;
+  --accent: #fe2c55;
+  --accent-soft: rgba(254, 44, 85, 0.11);
+  --accent-text: #ffffff;
+  --ok: #0e9f6e;
+  --ok-bg: rgba(14, 159, 110, 0.11);
+  --warn: #b45309;
+  --warn-bg: rgba(245, 158, 11, 0.14);
+  --danger: #e11d48;
+  --danger-bg: rgba(225, 29, 72, 0.11);
+  --chrome-bg: rgba(255, 255, 255, 0.8);
+  --radius-card: 12px;
+  --radius-btn: 8px;
+  --radius-input: 8px;
+  --shadow-card: 0 1px 2px rgba(22, 24, 35, 0.04);
+}
+
+/* ==================== 3. GOOGLE (Material You Tonal Surfaces, Google Blue) ==================== */
+:root[data-skin="google"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #131314;
+  --surface: #1e1f20;
+  --surface-2: #282a2c;
+  --hover: rgba(232, 234, 237, 0.07);
+  --border: #333537;
+  --text: #e3e3e3;
+  --muted: #9aa0a6;
+  --accent: #8ab4f8;
+  --accent-soft: rgba(138, 180, 248, 0.16);
+  --accent-text: #062e6f;
+  --ok: #81c995;
+  --ok-bg: rgba(129, 201, 149, 0.15);
+  --warn: #fdd663;
+  --warn-bg: rgba(253, 214, 99, 0.15);
+  --danger: #f28b82;
+  --danger-bg: rgba(242, 139, 130, 0.15);
+  --chrome-bg: rgba(19, 19, 20, 0.78);
+  --radius-card: 18px;
+  --radius-btn: 999px;
+  --radius-input: 12px;
+  --shadow-card: none;
+}
+:root[data-skin="google"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #f8fafd;
+  --surface: #ffffff;
+  --surface-2: #f0f4f9;
+  --hover: rgba(31, 31, 31, 0.05);
+  --border: #dfe3e8;
+  --text: #1f1f1f;
+  --muted: #5f6368;
+  --accent: #0b57d0;
+  --accent-soft: #d3e3fd;
+  --accent-text: #ffffff;
+  --ok: #137333;
+  --ok-bg: #e6f4ea;
+  --warn: #b06000;
+  --warn-bg: #fef7e0;
+  --danger: #b3261e;
+  --danger-bg: #fce8e6;
+  --chrome-bg: rgba(248, 250, 253, 0.84);
+  --radius-card: 18px;
+  --radius-btn: 999px;
+  --radius-input: 12px;
+  --shadow-card: 0 1px 2px rgba(60, 64, 67, 0.08);
+}
+
+/* ==================== 4. REDDIT (Neutral Slate, Orangered #ff4500) ==================== */
+:root[data-skin="reddit"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1416;
+  --surface: #131f23;
+  --surface-2: #1a282d;
+  --hover: rgba(255, 255, 255, 0.06);
+  --border: #2b3c42;
+  --text: #f2f4f5;
+  --muted: #8ba2ad;
+  --accent: #ff4500;
+  --accent-soft: rgba(255, 69, 0, 0.16);
+  --accent-text: #ffffff;
+  --ok: #46d160;
+  --ok-bg: rgba(70, 209, 96, 0.14);
+  --warn: #ffb000;
+  --warn-bg: rgba(255, 176, 0, 0.14);
+  --danger: #ff585b;
+  --danger-bg: rgba(255, 88, 91, 0.16);
+  --chrome-bg: rgba(11, 20, 22, 0.78);
+  --radius-card: 12px;
+  --radius-btn: 999px;
+  --radius-input: 10px;
+  --shadow-card: none;
+}
+:root[data-skin="reddit"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --surface-2: #eaedef;
+  --hover: #f2f4f5;
+  --border: #dbe1e5;
+  --text: #0f1a1c;
+  --muted: #576f76;
+  --accent: #ff4500;
+  --accent-soft: rgba(255, 69, 0, 0.11);
+  --accent-text: #ffffff;
+  --ok: #0e8a16;
+  --ok-bg: rgba(14, 138, 22, 0.1);
+  --warn: #c25100;
+  --warn-bg: #fff3e6;
+  --danger: #d93a00;
+  --danger-bg: #ffebe5;
+  --chrome-bg: rgba(255, 255, 255, 0.84);
+  --radius-card: 12px;
+  --radius-btn: 999px;
+  --radius-input: 10px;
+  --shadow-card: 0 1px 2px rgba(15, 26, 28, 0.05);
+}
+
+/* ==================== 5. FACEBOOK (Clean Neutral Gray, Meta Blue #1877f2) ==================== */
+:root[data-skin="facebook"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #18191a;
+  --surface: #242526;
+  --surface-2: #3a3b3c;
+  --hover: rgba(255, 255, 255, 0.08);
+  --border: #3e4042;
+  --text: #e4e6eb;
+  --muted: #b0b3b8;
+  --accent: #2d88ff;
+  --accent-soft: rgba(45, 136, 255, 0.18);
+  --accent-text: #ffffff;
+  --ok: #31a24c;
+  --ok-bg: rgba(49, 162, 76, 0.16);
+  --warn: #f7b928;
+  --warn-bg: rgba(247, 185, 40, 0.16);
+  --danger: #f3425f;
+  --danger-bg: rgba(243, 66, 95, 0.16);
+  --chrome-bg: rgba(36, 37, 38, 0.8);
+  --radius-card: 12px;
+  --radius-btn: 8px;
+  --radius-input: 8px;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+:root[data-skin="facebook"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #f0f2f5;
+  --surface: #ffffff;
+  --surface-2: #e4e6eb;
+  --hover: rgba(0, 0, 0, 0.05);
+  --border: #dadde1;
+  --text: #050505;
+  --muted: #65676b;
+  --accent: #1877f2;
+  --accent-soft: #e7f3ff;
+  --accent-text: #ffffff;
+  --ok: #2f9a48;
+  --ok-bg: #e7f6ec;
+  --warn: #b4690e;
+  --warn-bg: #fff5db;
+  --danger: #e41e3f;
+  --danger-bg: #fde8ec;
+  --chrome-bg: rgba(255, 255, 255, 0.84);
+  --radius-card: 12px;
+  --radius-btn: 8px;
+  --radius-input: 8px;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+/* ==================== 6. MICROSOFT FLUENT (Crisp 6px Radii, Fluent Blue) ==================== */
+:root[data-skin="microsoft"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #202020;
+  --surface: #2b2b2b;
+  --surface-2: #353535;
+  --hover: rgba(255, 255, 255, 0.06);
+  --border: #424242;
+  --text: #f3f3f3;
+  --muted: #b4b4b4;
+  --accent: #4cc2ff;
+  --accent-soft: rgba(76, 194, 255, 0.16);
+  --accent-text: #001c2b;
+  --ok: #6ccb5f;
+  --ok-bg: rgba(108, 203, 95, 0.16);
+  --warn: #fce100;
+  --warn-bg: rgba(252, 225, 0, 0.15);
+  --danger: #ff99a4;
+  --danger-bg: rgba(255, 153, 164, 0.16);
+  --chrome-bg: rgba(32, 32, 32, 0.8);
+  --radius-card: 8px;
+  --radius-btn: 6px;
+  --radius-input: 6px;
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+:root[data-skin="microsoft"][data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f3f3;
+  --surface: #ffffff;
+  --surface-2: #f9f9f9;
+  --hover: rgba(0, 0, 0, 0.04);
+  --border: #e0e0e0;
+  --text: #1b1b1b;
+  --muted: #616161;
+  --accent: #0067b8;
+  --accent-soft: rgba(0, 103, 184, 0.11);
+  --accent-text: #ffffff;
+  --ok: #0f7b0f;
+  --ok-bg: #dff6dd;
+  --warn: #9d5d00;
+  --warn-bg: #fff4ce;
+  --danger: #c42b1c;
+  --danger-bg: #fde7e9;
+  --chrome-bg: rgba(243, 243, 243, 0.84);
+  --radius-card: 8px;
+  --radius-btn: 6px;
+  --radius-input: 6px;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+/* ==================== SCROLL-AWARE AUTO-HIDE CHROME ==================== */
+.ui-top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 45;
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
+  will-change: transform;
+}
+.ui-bottom-nav {
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
+  will-change: transform;
+  touch-action: pan-y;
+}
+body.ui-chrome-hidden .ui-top-bar {
+  transform: translateY(-110%);
+}
+body.ui-chrome-hidden .ui-bottom-nav {
+  transform: translateY(115%);
+}
+
+/* ==================== LEFT / RIGHT THUMB-ARC MIRRORING ==================== */
+:root[data-hand="right"] .ui-card-actions { justify-content: flex-end; }
+:root[data-hand="left"] .ui-card-actions { justify-content: flex-start; }
+:root[data-hand="left"] .ui-top-bar { flex-direction: row-reverse; }
+:root[data-hand="left"] .ui-bottom-nav { direction: rtl; }
+:root[data-hand="left"] .ui-bottom-nav > * { direction: ltr; }
+:root[data-hand="left"] .ui-thumb-row { flex-direction: row-reverse; }
+:root[data-hand="left"] .ui-popover { left: 10px; right: auto; }
+:root[data-hand="right"] .ui-popover { right: 10px; left: auto; }
+
+/* Subtle hand-switch confirmation toast */
+.ui-hand-toast {
+  position: fixed;
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%) translateY(10px);
+  z-index: 90;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+.ui-hand-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}

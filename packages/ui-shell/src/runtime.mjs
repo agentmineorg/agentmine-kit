@@ -1,0 +1,196 @@
+/**
+ * @agentmine/ui-shell — Layer-1 ($0) Adaptive Theme, Multi-Skin, Thumb-Arc Hand & Scroll-Chrome Engine
+ */
+
+export const VALID_SKINS = Object.freeze(['x', 'tiktok', 'google', 'reddit', 'facebook', 'microsoft']);
+export const VALID_THEMES = Object.freeze(['dark', 'light']);
+export const VALID_HANDS = Object.freeze(['right', 'left']);
+
+export const SKIN_META = Object.freeze([
+  { id: 'x', label: 'X' },
+  { id: 'tiktok', label: 'TikTok' },
+  { id: 'google', label: 'Google' },
+  { id: 'reddit', label: 'Reddit' },
+  { id: 'facebook', label: 'Facebook' },
+  { id: 'microsoft', label: 'Microsoft' },
+]);
+
+export const DEFAULT_PREFS = Object.freeze({
+  skin: 'x',
+  theme: 'dark',
+  hand: 'right',
+});
+
+export function normalizePrefs(input = {}) {
+  return {
+    skin: VALID_SKINS.includes(input.skin) ? input.skin : DEFAULT_PREFS.skin,
+    theme: VALID_THEMES.includes(input.theme) ? input.theme : DEFAULT_PREFS.theme,
+    hand: VALID_HANDS.includes(input.hand) ? input.hand : DEFAULT_PREFS.hand,
+  };
+}
+
+export function loadUiPrefs(storageKey = 'agentmine_ui_prefs_v1', storage = globalThis.localStorage) {
+  try {
+    const raw = storage?.getItem?.(storageKey);
+    if (!raw) return { ...DEFAULT_PREFS };
+    return normalizePrefs(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_PREFS };
+  }
+}
+
+export function saveUiPrefs(prefs, storageKey = 'agentmine_ui_prefs_v1', storage = globalThis.localStorage) {
+  const clean = normalizePrefs(prefs);
+  try {
+    storage?.setItem?.(storageKey, JSON.stringify(clean));
+  } catch {}
+  return clean;
+}
+
+export function applyUiPrefs(prefs, rootEl = globalThis.document?.documentElement) {
+  const clean = normalizePrefs(prefs);
+  if (rootEl?.setAttribute) {
+    rootEl.setAttribute('data-skin', clean.skin);
+    rootEl.setAttribute('data-theme', clean.theme);
+    rootEl.setAttribute('data-hand', clean.hand);
+  }
+  return clean;
+}
+
+/**
+ * Pure state machine for Bottom-Bar Thumb-Arc Swipe detection.
+ * Horizontal drag >= thresholdPx and clearly horizontal (|dx| > |dy| * 1.4) switches hand:
+ *   dx > 0 (swipe right) -> 'right'
+ *   dx < 0 (swipe left)  -> 'left'
+ */
+export function evaluateHandSwipe(startX, startY, endX, endY, thresholdPx = 36) {
+  const dx = endX - startX;
+  const dy = endY - startY;
+  if (Math.abs(dx) < thresholdPx) return null;
+  if (Math.abs(dx) <= Math.abs(dy) * 1.4) return null;
+  return dx > 0 ? 'right' : 'left';
+}
+
+export function attachHandSwipeGesture(navEl, { onHandChange, thresholdPx = 36 } = {}) {
+  if (!navEl?.addEventListener || typeof onHandChange !== 'function') return () => {};
+  let sx = 0;
+  let sy = 0;
+  let tracking = false;
+
+  const onStart = (e) => {
+    const t = e.touches?.[0] || e;
+    if (typeof t?.clientX !== 'number') return;
+    sx = t.clientX;
+    sy = t.clientY;
+    tracking = true;
+  };
+
+  const onEnd = (e) => {
+    if (!tracking) return;
+    tracking = false;
+    const t = e.changedTouches?.[0] || e;
+    if (typeof t?.clientX !== 'number') return;
+    const nextHand = evaluateHandSwipe(sx, sy, t.clientX, t.clientY, thresholdPx);
+    if (nextHand) onHandChange(nextHand);
+  };
+
+  navEl.addEventListener('touchstart', onStart, { passive: true });
+  navEl.addEventListener('touchend', onEnd, { passive: true });
+  return () => {
+    navEl.removeEventListener('touchstart', onStart);
+    navEl.removeEventListener('touchend', onEnd);
+  };
+}
+
+/**
+ * Pure scroll-aware chrome controller (Chrome Android / Safari iOS / X / Material 3 pattern):
+ * - Scroll down past downThreshold (when scrollY > pinTopPx): hide BOTH top and bottom bars.
+ * - Scroll up past upThreshold, or scrollY <= pinTopPx, or near bottom: reveal BOTH bars.
+ * - Never hides when paused (e.g. menu open or text input focused).
+ */
+export function createScrollChromeController({
+  downThreshold = 28,
+  upThreshold = 16,
+  pinTopPx = 48,
+} = {}) {
+  let lastY = 0;
+  let accDown = 0;
+  let accUp = 0;
+  let hidden = false;
+
+  return {
+    get hidden() {
+      return hidden;
+    },
+    reset(y = 0) {
+      lastY = Math.max(0, y);
+      accDown = 0;
+      accUp = 0;
+      hidden = false;
+      return hidden;
+    },
+    update(scrollY, { paused = false, atBottom = false } = {}) {
+      const y = Math.max(0, Number(scrollY) || 0);
+      const delta = y - lastY;
+      lastY = y;
+
+      if (paused || y <= pinTopPx || atBottom) {
+        accDown = 0;
+        accUp = 0;
+        hidden = false;
+        return hidden;
+      }
+
+      if (delta > 0) {
+        accDown += delta;
+        accUp = 0;
+        if (accDown >= downThreshold) hidden = true;
+      } else if (delta < 0) {
+        accUp += -delta;
+        accDown = 0;
+        if (accUp >= upThreshold) hidden = false;
+      }
+      return hidden;
+    },
+  };
+}
+
+export function attachScrollChrome({
+  win = globalThis.window,
+  doc = globalThis.document,
+  isPaused = () => false,
+  downThreshold = 28,
+  upThreshold = 16,
+  pinTopPx = 48,
+} = {}) {
+  if (!win?.addEventListener || !doc?.body) return () => {};
+  const ctrl = createScrollChromeController({ downThreshold, upThreshold, pinTopPx });
+  let ticking = false;
+
+  const isInputFocused = () => {
+    const tag = doc.activeElement?.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  };
+
+  const apply = () => {
+    ticking = false;
+    const y = win.scrollY || doc.documentElement.scrollTop || 0;
+    const maxScroll = Math.max(0, doc.documentElement.scrollHeight - win.innerHeight);
+    const atBottom = maxScroll > 60 && y >= maxScroll - 24;
+    const shouldHide = ctrl.update(y, { paused: isPaused() || isInputFocused(), atBottom });
+    doc.body.classList.toggle('ui-chrome-hidden', shouldHide);
+  };
+
+  const onScroll = () => {
+    if (!ticking) {
+      ticking = true;
+      (win.requestAnimationFrame || ((fn) => setTimeout(fn, 16)))(apply);
+    }
+  };
+
+  win.addEventListener('scroll', onScroll, { passive: true });
+  return () => {
+    win.removeEventListener('scroll', onScroll);
+    doc.body.classList.remove('ui-chrome-hidden');
+  };
+}
