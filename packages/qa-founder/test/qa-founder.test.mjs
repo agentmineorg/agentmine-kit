@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateFounderInvariants, parseViewport } from '../src/index.mjs';
+import { evaluateFounderInvariants, parseViewport, computeContrastRatio } from '../src/index.mjs';
 
 test('parseViewport parses strings and objects safely', () => {
   assert.deepEqual(parseViewport('390x844'), { width: 390, height: 844 });
@@ -40,4 +40,11 @@ test('evaluateFounderInvariants passes healthy mobile app and catches Firefox ta
   assert.ok(failedNames.includes('zero_horizontal_overflow'));
   assert.ok(failedNames.includes('instant_tab_transitions_under_250ms'));
   assert.ok(failedNames.includes('zero_firefox_android_tap_highlight_trap_on_video_stages'));
+});
+
+test('computeContrastRatio measures WCAG 2.1 contrast accurately', () => {
+  assert.equal(computeContrastRatio({ r: 0, g: 0, b: 0 }, { r: 255, g: 255, b: 255 }), 21);
+  assert.equal(computeContrastRatio({ r: 255, g: 255, b: 255 }, { r: 255, g: 255, b: 255 }), 1);
+  assert.ok(computeContrastRatio({ r: 11, g: 87, b: 208 }, { r: 255, g: 255, b: 255 }) >= 6.0);
+  assert.ok(computeContrastRatio({ r: 186, g: 230, b: 253 }, { r: 227, g: 242, b: 253 }) < 1.5);
 });

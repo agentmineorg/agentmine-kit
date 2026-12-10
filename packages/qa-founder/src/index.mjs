@@ -333,3 +333,138 @@ export async function runPersonaSuite({ appName, baseUrl, personas = [], reportD
     results,
   };
 }
+
+/**
+ * Pure WCAG 2.1 contrast ratio helper for RGB color objects { r, g, b }.
+ */
+export function computeContrastRatio(fg, bg) {
+  const relLum = (c) => {
+    const f = (v) => {
+      const s = Number(v) / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  };
+  const l1 = relLum(fg);
+  const l2 = relLum(bg);
+  return Number(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2));
+}
+
+/**
+ * Layer-1 ($0) Playwright WCAG contrast auditor.
+ * Alpha-composites every visible enabled control's background up the DOM tree and returns
+ * any element whose contrast ratio falls below minRatio (default 4.3 for WCAG AA).
+ */
+export async function auditPageContrast(page, {
+  minRatio = 4.3,
+  selectors = [
+    'h1', 'h2', 'button', 'input:not([type="checkbox"])', 'select',
+    '.badge', '.ag-pill', '.ag-btn', '.ag-bulk-label', '.ag-page-info',
+    '.dg-pill', '.dg-chip', '.cell-name', '.cell-sub', '.admin-row-title', '.admin-row-sub',
+    '.status-pill-btn', '.mode-tab', '.seg-btn', '.ui-seg-btn', '.muted',
+  ],
+} = {}) {
+  return page.evaluate(({ threshold, sels }) => {
+    function parseRgba(str) {
+      const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/.exec(str || '');
+      if (!m) return null;
+      return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+    }
+    function blend(fg, bg) {
+      const a = fg.a;
+      return {
+        r: Math.round(fg.r * a + bg.r * (1 - a)),
+        g: Math.round(fg.g * a + bg.g * (1 - a)),
+        b: Math.round(fg.b * a + bg.b * (1 - a)),
+        a: 1,
+      };
+    }
+    function lum(c) {
+      const f = (v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+    function contrast(c1, c2) {
+      const l1 = lum(c1);
+      const l2 = lum(c2);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+    function effectiveBg(el) {
+      const stack = [];
+      let cur = el;
+      while (cur && cur.nodeType === 1) {
+        const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+        if (bg && bg.a > 0) stack.push(bg);
+        cur = cur.parentElement;
+      }
+      const theme = document.documentElement.getAttribute('data-theme');
+      let acc = theme === 'light' ? { r: 255, g: 255, b: 255, a: 1 } : { r: 0, g: 0, b: 0, a: 1 };
+      for (let i = stack.length - 1; i >= 0; i--) acc = blend(stack[i], acc);
+      return acc;
+    }
+
+    const failures = [];
+    const seen = new Set();
+    for (const sel of sels) {
+      for (const el of document.querySelectorAll(sel)) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) < 0.7) continue;
+        if (el.disabled) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 4 || rect.height < 4) continue;
+        const text = (el.value || el.textContent || '').trim();
+        if (!text) continue;
+        const fgRaw = parseRgba(st.color);
+        if (!fgRaw) continue;
+        const bg = effectiveBg(el);
+        const fg = fgRaw.a < 1 ? blend(fgRaw, bg) : fgRaw;
+        const ratio = contrast(fg, bg);
+        if (ratio < threshold) {
+          failures.push({
+            tag: el.tagName.toLowerCase(),
+            id: el.id || '',
+            cls: String(el.className || '').slice(0, 60),
+            text: text.slice(0, 40),
+            fg: `rgb(${fg.r},${fg.g},${fg.b})`,
+            bg: `rgb(${bg.r},${bg.g},${bg.b})`,
+            ratio: Number(ratio.toFixed(2)),
+          });
+        }
+      }
+    }
+    return failures;
+  }, { threshold: minRatio, sels: selectors });
+}
+
+/**
+ * Sweeps all 6 skins x 2 themes (12 combinations) on an open Playwright page and returns
+ * { ok, combinationsChecked, failures }.
+ */
+export async function auditSkinThemeMatrix(page, {
+  skins = ['x', 'tiktok', 'google', 'reddit', 'facebook', 'microsoft'],
+  themes = ['dark', 'light'],
+  minRatio = 4.3,
+  beforeAudit = null,
+} = {}) {
+  const failures = [];
+  let combinationsChecked = 0;
+  for (const skin of skins) {
+    for (const theme of themes) {
+      await page.evaluate(({ s, t }) => {
+        document.documentElement.setAttribute('data-skin', s);
+        document.documentElement.setAttribute('data-theme', t);
+      }, { s: skin, t: theme });
+      if (typeof beforeAudit === 'function') {
+        await beforeAudit({ page, skin, theme });
+      }
+      combinationsChecked += 1;
+      const fails = await auditPageContrast(page, { minRatio });
+      for (const f of fails) failures.push({ skin, theme, ...f });
+    }
+  }
+  return { ok: failures.length === 0, combinationsChecked, failures };
+}

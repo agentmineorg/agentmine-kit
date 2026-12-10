@@ -194,3 +194,103 @@ export function attachScrollChrome({
     doc.body.classList.remove('ui-chrome-hidden');
   };
 }
+
+/**
+ * 1-call drop-in that wires Theme (Dark/Light), 6 Skins, Left/Right Hand Arc,
+ * Bottom-Bar horizontal thumb-arc swipe, toast feedback, and Scroll-Aware Chrome.
+ */
+export function wireUiShell({
+  doc = globalThis.document,
+  win = globalThis.window,
+  storageKey = 'agentmine_ui_prefs_v1',
+  menuBtn = null,
+  popover = null,
+  bottomNav = null,
+  toastEl = null,
+  enableScrollChrome = true,
+} = {}) {
+  if (!doc) return { destroy() {}, getPrefs: () => ({ ...DEFAULT_PREFS }) };
+  let prefs = loadUiPrefs(storageKey, win?.localStorage);
+  let toastTimer = null;
+
+  const showToast = (msg) => {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1500);
+  };
+
+  const sync = (persist = true) => {
+    prefs = applyUiPrefs(prefs, doc.documentElement);
+    doc.querySelectorAll('[data-set-theme]').forEach((b) => b.classList.toggle('active', b.dataset.setTheme === prefs.theme));
+    doc.querySelectorAll('[data-set-skin]').forEach((b) => b.classList.toggle('active', b.dataset.setSkin === prefs.skin));
+    doc.querySelectorAll('[data-set-hand]').forEach((b) => b.classList.toggle('active', b.dataset.setHand === prefs.hand));
+    if (persist) saveUiPrefs(prefs, storageKey, win?.localStorage);
+  };
+  sync(false);
+
+  const onMenuClick = (e) => {
+    e?.stopPropagation?.();
+    if (!popover) return;
+    const willOpen = popover.classList.contains('hidden');
+    popover.classList.toggle('hidden', !willOpen);
+    menuBtn?.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (willOpen) doc.body.classList.remove('ui-chrome-hidden');
+  };
+  const onDocClick = (e) => {
+    if (popover && !popover.classList.contains('hidden') && !popover.contains(e.target) && e.target !== menuBtn && !menuBtn?.contains?.(e.target)) {
+      popover.classList.add('hidden');
+      menuBtn?.setAttribute('aria-expanded', 'false');
+    }
+  };
+
+  menuBtn?.addEventListener('click', onMenuClick);
+  doc.addEventListener('click', onDocClick);
+
+  doc.querySelectorAll('[data-set-theme]').forEach((b) => {
+    b.addEventListener('click', () => { prefs.theme = b.dataset.setTheme; sync(true); });
+  });
+  doc.querySelectorAll('[data-set-skin]').forEach((b) => {
+    b.addEventListener('click', () => { prefs.skin = b.dataset.setSkin; sync(true); });
+  });
+  doc.querySelectorAll('[data-set-hand]').forEach((b) => {
+    b.addEventListener('click', () => {
+      prefs.hand = b.dataset.setHand;
+      sync(true);
+      showToast(prefs.hand === 'left' ? 'Left-hand thumb arc' : 'Right-hand thumb arc');
+    });
+  });
+
+  const detachSwipe = attachHandSwipeGesture(bottomNav, {
+    onHandChange: (nextHand) => {
+      if (prefs.hand !== nextHand) {
+        prefs.hand = nextHand;
+        sync(true);
+        showToast(nextHand === 'left' ? 'Left-hand thumb arc' : 'Right-hand thumb arc');
+      }
+    },
+  });
+
+  const detachScroll = enableScrollChrome
+    ? attachScrollChrome({
+        win,
+        doc,
+        isPaused: () => Boolean(popover && !popover.classList.contains('hidden')),
+      })
+    : () => {};
+
+  return {
+    getPrefs: () => ({ ...prefs }),
+    setPrefs: (patch) => {
+      prefs = normalizePrefs({ ...prefs, ...patch });
+      sync(true);
+    },
+    destroy() {
+      menuBtn?.removeEventListener('click', onMenuClick);
+      doc.removeEventListener('click', onDocClick);
+      detachSwipe();
+      detachScroll();
+    },
+  };
+}
