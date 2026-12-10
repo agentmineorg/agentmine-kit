@@ -52,6 +52,49 @@
   color: #fca5a5;
 }
 
+.ag-btn-confirm {
+  background: rgba(239, 68, 68, 0.34);
+  border-color: #f87171;
+  color: #fff;
+}
+
+.ag-active-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ag-chip {
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(2, 132, 199, 0.16);
+  color: #bae6fd;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ag-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ag-sort-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ag-sort-idx {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  min-width: 16px;
+}
+
 .ag-pills {
   display: flex;
   flex-wrap: wrap;
