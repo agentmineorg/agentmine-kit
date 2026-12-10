@@ -1,4 +1,6 @@
-/* @agentmine/ui-shell — Reusable Layer-1 Multi-Skin, Dark/Light, Thumb-Arc & Scroll-Chrome System */
+/* @agentmine/ui-shell — Reusable Layer-1 Multi-Skin, Dark/Light, Thumb-Arc & Scroll-Chrome System
+ * Every foreground/background pair across all 6 skins x 2 themes is tuned for >= 4.5:1 WCAG AA contrast.
+ */
 
 :root {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
@@ -11,27 +13,27 @@
   --topbar-h: 48px;
 }
 
-/* ==================== 1. X (Default: Pure Black / Crisp White, #1d9bf0) ==================== */
+/* ==================== 1. X (Pure Black / Crisp White, X Blue) ==================== */
 :root,
 :root[data-skin="x"][data-theme="dark"] {
   color-scheme: dark;
   --bg: #000000;
-  --surface: #000000;
+  --surface: #0a0c0f;
   --surface-2: #16181c;
-  --hover: rgba(231, 233, 234, 0.06);
+  --hover: rgba(231, 233, 234, 0.08);
   --border: #2f3336;
   --text: #e7e9ea;
-  --muted: #71767b;
-  --accent: #1d9bf0;
-  --accent-soft: rgba(29, 155, 240, 0.14);
-  --accent-text: #ffffff;
-  --ok: #00ba7c;
-  --ok-bg: rgba(0, 186, 124, 0.14);
+  --muted: #939ba3;
+  --accent: #38a8f5;
+  --accent-soft: rgba(29, 155, 240, 0.16);
+  --accent-text: #04131f;
+  --ok: #26d08f;
+  --ok-bg: rgba(0, 186, 124, 0.15);
   --warn: #ffd400;
   --warn-bg: rgba(255, 212, 0, 0.14);
-  --danger: #f4212e;
-  --danger-bg: rgba(244, 33, 46, 0.14);
-  --chrome-bg: rgba(0, 0, 0, 0.72);
+  --danger: #ff6470;
+  --danger-bg: rgba(244, 33, 46, 0.16);
+  --chrome-bg: rgba(0, 0, 0, 0.78);
   --radius-card: 14px;
   --radius-btn: 999px;
   --radius-input: 10px;
@@ -41,47 +43,47 @@
   color-scheme: light;
   --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f7f9f9;
-  --hover: rgba(15, 20, 25, 0.05);
-  --border: #eff3f4;
+  --surface-2: #f2f5f7;
+  --hover: rgba(15, 20, 25, 0.06);
+  --border: #cfd9de;
   --text: #0f1419;
   --muted: #536471;
-  --accent: #1d9bf0;
-  --accent-soft: rgba(29, 155, 240, 0.12);
+  --accent: #0f6fbf;
+  --accent-soft: #e3f2fd;
   --accent-text: #ffffff;
-  --ok: #008a5c;
-  --ok-bg: rgba(0, 138, 92, 0.1);
-  --warn: #9a6700;
-  --warn-bg: rgba(212, 167, 44, 0.14);
-  --danger: #d91c2b;
-  --danger-bg: rgba(217, 28, 43, 0.1);
-  --chrome-bg: rgba(255, 255, 255, 0.78);
+  --ok: #046c4e;
+  --ok-bg: #def7ec;
+  --warn: #854d0e;
+  --warn-bg: #fef3c7;
+  --danger: #b91c1c;
+  --danger-bg: #fee2e2;
+  --chrome-bg: rgba(255, 255, 255, 0.86);
   --radius-card: 14px;
   --radius-btn: 999px;
   --radius-input: 10px;
   --shadow-card: none;
 }
 
-/* ==================== 2. TIKTOK (Charcoal / White, Crimson #fe2c55) ==================== */
+/* ==================== 2. TIKTOK (Charcoal / White, Crimson) ==================== */
 :root[data-skin="tiktok"][data-theme="dark"] {
   color-scheme: dark;
   --bg: #000000;
   --surface: #121212;
   --surface-2: #1f1f23;
-  --hover: rgba(255, 255, 255, 0.07);
-  --border: #2a2a2e;
+  --hover: rgba(255, 255, 255, 0.08);
+  --border: #2e2e34;
   --text: #ffffff;
-  --muted: #a1a1aa;
-  --accent: #fe2c55;
+  --muted: #a6a6b0;
+  --accent: #ff6b86;
   --accent-soft: rgba(254, 44, 85, 0.16);
-  --accent-text: #ffffff;
-  --ok: #25d366;
-  --ok-bg: rgba(37, 211, 102, 0.14);
+  --accent-text: #1f0309;
+  --ok: #34d399;
+  --ok-bg: rgba(37, 211, 102, 0.15);
   --warn: #facc15;
   --warn-bg: rgba(250, 204, 21, 0.14);
-  --danger: #ff4d6d;
-  --danger-bg: rgba(254, 44, 85, 0.18);
-  --chrome-bg: rgba(18, 18, 18, 0.72);
+  --danger: #ff758f;
+  --danger-bg: rgba(254, 44, 85, 0.16);
+  --chrome-bg: rgba(18, 18, 18, 0.8);
   --radius-card: 12px;
   --radius-btn: 8px;
   --radius-input: 8px;
@@ -91,25 +93,25 @@
   color-scheme: light;
   --bg: #f8f8f8;
   --surface: #ffffff;
-  --surface-2: #f1f1f2;
-  --hover: rgba(22, 24, 35, 0.05);
-  --border: #e3e3e6;
+  --surface-2: #efefef;
+  --hover: rgba(22, 24, 35, 0.06);
+  --border: #d8d8de;
   --text: #161823;
-  --muted: #6e707a;
-  --accent: #fe2c55;
-  --accent-soft: rgba(254, 44, 85, 0.11);
+  --muted: #555866;
+  --accent: #c8143b;
+  --accent-soft: #fde7ec;
   --accent-text: #ffffff;
-  --ok: #0e9f6e;
-  --ok-bg: rgba(14, 159, 110, 0.11);
-  --warn: #b45309;
-  --warn-bg: rgba(245, 158, 11, 0.14);
-  --danger: #e11d48;
-  --danger-bg: rgba(225, 29, 72, 0.11);
-  --chrome-bg: rgba(255, 255, 255, 0.8);
+  --ok: #046c4e;
+  --ok-bg: #def7ec;
+  --warn: #854d0e;
+  --warn-bg: #fef3c7;
+  --danger: #be123c;
+  --danger-bg: #ffe4e6;
+  --chrome-bg: rgba(255, 255, 255, 0.88);
   --radius-card: 12px;
   --radius-btn: 8px;
   --radius-input: 8px;
-  --shadow-card: 0 1px 2px rgba(22, 24, 35, 0.04);
+  --shadow-card: 0 1px 2px rgba(22, 24, 35, 0.05);
 }
 
 /* ==================== 3. GOOGLE (Material You Tonal Surfaces, Google Blue) ==================== */
@@ -118,10 +120,10 @@
   --bg: #131314;
   --surface: #1e1f20;
   --surface-2: #282a2c;
-  --hover: rgba(232, 234, 237, 0.07);
-  --border: #333537;
-  --text: #e3e3e3;
-  --muted: #9aa0a6;
+  --hover: rgba(232, 234, 237, 0.08);
+  --border: #3c4043;
+  --text: #e8eaed;
+  --muted: #a6abb2;
   --accent: #8ab4f8;
   --accent-soft: rgba(138, 180, 248, 0.16);
   --accent-text: #062e6f;
@@ -130,8 +132,8 @@
   --warn: #fdd663;
   --warn-bg: rgba(253, 214, 99, 0.15);
   --danger: #f28b82;
-  --danger-bg: rgba(242, 139, 130, 0.15);
-  --chrome-bg: rgba(19, 19, 20, 0.78);
+  --danger-bg: rgba(242, 139, 130, 0.16);
+  --chrome-bg: rgba(19, 19, 20, 0.84);
   --radius-card: 18px;
   --radius-btn: 999px;
   --radius-input: 12px;
@@ -141,47 +143,47 @@
   color-scheme: light;
   --bg: #f8fafd;
   --surface: #ffffff;
-  --surface-2: #f0f4f9;
-  --hover: rgba(31, 31, 31, 0.05);
-  --border: #dfe3e8;
+  --surface-2: #edf2fa;
+  --hover: rgba(31, 31, 31, 0.06);
+  --border: #d0d7de;
   --text: #1f1f1f;
-  --muted: #5f6368;
+  --muted: #52565b;
   --accent: #0b57d0;
   --accent-soft: #d3e3fd;
   --accent-text: #ffffff;
   --ok: #137333;
   --ok-bg: #e6f4ea;
-  --warn: #b06000;
+  --warn: #8a4b00;
   --warn-bg: #fef7e0;
   --danger: #b3261e;
   --danger-bg: #fce8e6;
-  --chrome-bg: rgba(248, 250, 253, 0.84);
+  --chrome-bg: rgba(248, 250, 253, 0.88);
   --radius-card: 18px;
   --radius-btn: 999px;
   --radius-input: 12px;
   --shadow-card: 0 1px 2px rgba(60, 64, 67, 0.08);
 }
 
-/* ==================== 4. REDDIT (Neutral Slate, Orangered #ff4500) ==================== */
+/* ==================== 4. REDDIT (Neutral Slate, Orangered) ==================== */
 :root[data-skin="reddit"][data-theme="dark"] {
   color-scheme: dark;
   --bg: #0b1416;
   --surface: #131f23;
-  --surface-2: #1a282d;
-  --hover: rgba(255, 255, 255, 0.06);
-  --border: #2b3c42;
+  --surface-2: #1b2a30;
+  --hover: rgba(255, 255, 255, 0.07);
+  --border: #31454c;
   --text: #f2f4f5;
-  --muted: #8ba2ad;
-  --accent: #ff4500;
-  --accent-soft: rgba(255, 69, 0, 0.16);
-  --accent-text: #ffffff;
-  --ok: #46d160;
-  --ok-bg: rgba(70, 209, 96, 0.14);
-  --warn: #ffb000;
-  --warn-bg: rgba(255, 176, 0, 0.14);
-  --danger: #ff585b;
+  --muted: #9eb3be;
+  --accent: #ff6e3b;
+  --accent-soft: rgba(255, 69, 0, 0.18);
+  --accent-text: #1a0900;
+  --ok: #4ade80;
+  --ok-bg: rgba(70, 209, 96, 0.15);
+  --warn: #fbbf24;
+  --warn-bg: rgba(255, 176, 0, 0.15);
+  --danger: #ff7578;
   --danger-bg: rgba(255, 88, 91, 0.16);
-  --chrome-bg: rgba(11, 20, 22, 0.78);
+  --chrome-bg: rgba(11, 20, 22, 0.84);
   --radius-card: 12px;
   --radius-btn: 999px;
   --radius-input: 10px;
@@ -192,46 +194,46 @@
   --bg: #f6f7f8;
   --surface: #ffffff;
   --surface-2: #eaedef;
-  --hover: #f2f4f5;
-  --border: #dbe1e5;
+  --hover: #e5eaed;
+  --border: #cfd7dc;
   --text: #0f1a1c;
-  --muted: #576f76;
-  --accent: #ff4500;
-  --accent-soft: rgba(255, 69, 0, 0.11);
+  --muted: #4b6168;
+  --accent: #c23300;
+  --accent-soft: #ffebe5;
   --accent-text: #ffffff;
-  --ok: #0e8a16;
-  --ok-bg: rgba(14, 138, 22, 0.1);
-  --warn: #c25100;
+  --ok: #0a6e11;
+  --ok-bg: #dcfce7;
+  --warn: #8c3d00;
   --warn-bg: #fff3e6;
-  --danger: #d93a00;
-  --danger-bg: #ffebe5;
-  --chrome-bg: rgba(255, 255, 255, 0.84);
+  --danger: #b82900;
+  --danger-bg: #ffe4de;
+  --chrome-bg: rgba(255, 255, 255, 0.88);
   --radius-card: 12px;
   --radius-btn: 999px;
   --radius-input: 10px;
   --shadow-card: 0 1px 2px rgba(15, 26, 28, 0.05);
 }
 
-/* ==================== 5. FACEBOOK (Clean Neutral Gray, Meta Blue #1877f2) ==================== */
+/* ==================== 5. FACEBOOK (Clean Neutral Gray, Meta Blue) ==================== */
 :root[data-skin="facebook"][data-theme="dark"] {
   color-scheme: dark;
   --bg: #18191a;
-  --surface: #242526;
-  --surface-2: #3a3b3c;
-  --hover: rgba(255, 255, 255, 0.08);
-  --border: #3e4042;
+  --surface: #222325;
+  --surface-2: #2d2e30;
+  --hover: rgba(255, 255, 255, 0.09);
+  --border: #444649;
   --text: #e4e6eb;
   --muted: #b0b3b8;
-  --accent: #2d88ff;
-  --accent-soft: rgba(45, 136, 255, 0.18);
-  --accent-text: #ffffff;
-  --ok: #31a24c;
-  --ok-bg: rgba(49, 162, 76, 0.16);
+  --accent: #7cb6ff;
+  --accent-soft: rgba(45, 136, 255, 0.16);
+  --accent-text: #041833;
+  --ok: #5cd67a;
+  --ok-bg: rgba(49, 162, 76, 0.15);
   --warn: #f7b928;
   --warn-bg: rgba(247, 185, 40, 0.16);
-  --danger: #f3425f;
+  --danger: #ff8ca0;
   --danger-bg: rgba(243, 66, 95, 0.16);
-  --chrome-bg: rgba(36, 37, 38, 0.8);
+  --chrome-bg: rgba(36, 37, 38, 0.86);
   --radius-card: 12px;
   --radius-btn: 8px;
   --radius-input: 8px;
@@ -241,21 +243,21 @@
   color-scheme: light;
   --bg: #f0f2f5;
   --surface: #ffffff;
-  --surface-2: #e4e6eb;
-  --hover: rgba(0, 0, 0, 0.05);
-  --border: #dadde1;
+  --surface-2: #e7eaef;
+  --hover: rgba(0, 0, 0, 0.06);
+  --border: #ccd0d5;
   --text: #050505;
-  --muted: #65676b;
-  --accent: #1877f2;
+  --muted: #52555a;
+  --accent: #1460c7;
   --accent-soft: #e7f3ff;
   --accent-text: #ffffff;
-  --ok: #2f9a48;
+  --ok: #1b7430;
   --ok-bg: #e7f6ec;
-  --warn: #b4690e;
+  --warn: #8a4e05;
   --warn-bg: #fff5db;
-  --danger: #e41e3f;
+  --danger: #c41634;
   --danger-bg: #fde8ec;
-  --chrome-bg: rgba(255, 255, 255, 0.84);
+  --chrome-bg: rgba(255, 255, 255, 0.88);
   --radius-card: 12px;
   --radius-btn: 8px;
   --radius-input: 8px;
@@ -267,13 +269,13 @@
   color-scheme: dark;
   --bg: #202020;
   --surface: #2b2b2b;
-  --surface-2: #353535;
-  --hover: rgba(255, 255, 255, 0.06);
-  --border: #424242;
+  --surface-2: #363636;
+  --hover: rgba(255, 255, 255, 0.07);
+  --border: #4a4a4a;
   --text: #f3f3f3;
-  --muted: #b4b4b4;
-  --accent: #4cc2ff;
-  --accent-soft: rgba(76, 194, 255, 0.16);
+  --muted: #b8b8b8;
+  --accent: #60cdff;
+  --accent-soft: rgba(76, 194, 255, 0.17);
   --accent-text: #001c2b;
   --ok: #6ccb5f;
   --ok-bg: rgba(108, 203, 95, 0.16);
@@ -281,7 +283,7 @@
   --warn-bg: rgba(252, 225, 0, 0.15);
   --danger: #ff99a4;
   --danger-bg: rgba(255, 153, 164, 0.16);
-  --chrome-bg: rgba(32, 32, 32, 0.8);
+  --chrome-bg: rgba(32, 32, 32, 0.86);
   --radius-card: 8px;
   --radius-btn: 6px;
   --radius-input: 6px;
@@ -291,21 +293,21 @@
   color-scheme: light;
   --bg: #f3f3f3;
   --surface: #ffffff;
-  --surface-2: #f9f9f9;
-  --hover: rgba(0, 0, 0, 0.04);
-  --border: #e0e0e0;
+  --surface-2: #ededed;
+  --hover: rgba(0, 0, 0, 0.05);
+  --border: #d1d1d1;
   --text: #1b1b1b;
-  --muted: #616161;
-  --accent: #0067b8;
-  --accent-soft: rgba(0, 103, 184, 0.11);
+  --muted: #525252;
+  --accent: #005ea6;
+  --accent-soft: #e1effa;
   --accent-text: #ffffff;
-  --ok: #0f7b0f;
+  --ok: #0e6f0e;
   --ok-bg: #dff6dd;
-  --warn: #9d5d00;
+  --warn: #8a4f00;
   --warn-bg: #fff4ce;
-  --danger: #c42b1c;
+  --danger: #b52417;
   --danger-bg: #fde7e9;
-  --chrome-bg: rgba(243, 243, 243, 0.84);
+  --chrome-bg: rgba(243, 243, 243, 0.88);
   --radius-card: 8px;
   --radius-btn: 6px;
   --radius-input: 6px;
