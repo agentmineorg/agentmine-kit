@@ -63,6 +63,7 @@ test('evaluateFounderInvariants passes healthy mobile app and catches wrapped bo
     filterGroupsCheck: { ok: false, detail: 'Wrapped pill soup' },
     unassistedFormsCheck: { ok: false, detail: 'captureSignalForm (11 manual fields, no AI Auto-Fill)' },
     inputStyleCheck: { ok: false, detail: 'Unstyled/browser-default inputs detected: quickSignalInput' },
+    paginationCheck: { ok: false, detail: 'Unpaginated long lists detected: activity: qaLedgerList (20 visible items > 10 cap)' },
     maxTabSwitchMs: 410,
     videoStages: [{ id: 'player-stage', cursor: 'pointer' }],
   });
@@ -81,6 +82,7 @@ test('evaluateFounderInvariants passes healthy mobile app and catches wrapped bo
   assert.ok(failedNames.includes('distinct_filter_groups_no_pill_soup'));
   assert.ok(failedNames.includes('zero_unassisted_long_forms'));
   assert.ok(failedNames.includes('consistent_input_styling'));
+  assert.ok(failedNames.includes('bounded_list_pagination'));
   assert.ok(failedNames.includes('instant_tab_transitions_under_250ms'));
   assert.ok(failedNames.includes('zero_firefox_android_tap_highlight_trap_on_video_stages'));
 });

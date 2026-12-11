@@ -219,6 +219,14 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.paginationCheck) {
+    add(
+      'bounded_list_pagination',
+      Boolean(metrics.paginationCheck.ok),
+      String(metrics.paginationCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -378,9 +386,32 @@ export async function auditLiveApp({
       { bottomNavSel: bottomNavSelector, videoStageSel: videoStageSelector }
     );
 
-    // Measure tab transition responsiveness (only clicks visible navigation tabs, never destructive actions)
+    // Measure tab transition responsiveness & verify every visible list across all tabs is paginated/bounded (<= 10 items)
     let maxTabSwitchMs = null;
     let tabReloadPersistence = null;
+    const paginationOffenders = [];
+    const auditVisibleListsOnCurrentTab = async (tabLabel = 'initial') => {
+      const found = await page.evaluate((maxAllowed) => {
+        const containers = Array.from(
+          document.querySelectorAll('.review-list, .activity-list, .personas-list, .learned-list, tbody, [data-paginated-list]')
+        ).filter((el) => {
+          const st = getComputedStyle(el);
+          return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null;
+        });
+        const bad = [];
+        for (const el of containers) {
+          const items = el.querySelectorAll(
+            ':scope > article, :scope > .activity-row, :scope > .persona-card, :scope > .learned-row, :scope > tr, :scope > .ag-default-row, :scope > [data-list-item]'
+          );
+          if (items.length > maxAllowed) {
+            bad.push(`${el.id || el.className || 'list'} (${items.length} visible items > ${maxAllowed} cap)`);
+          }
+        }
+        return bad;
+      }, 10);
+      for (const b of found) paginationOffenders.push(`${tabLabel}: ${b}`);
+    };
+    await auditVisibleListsOnCurrentTab('initial');
     const tabButtons = page.locator(tabSelector);
     const tabCount = Math.min(await tabButtons.count(), 6);
     const visibleTabs = [];
@@ -390,11 +421,13 @@ export async function auditLiveApp({
         const btn = tabButtons.nth(i);
         if (!(await btn.isVisible())) continue;
         visibleTabs.push(btn);
+        const label = (await btn.getAttribute('data-tab')) || `tab_${i}`;
         const t0 = performance.now();
         await btn.click({ timeout: 4000 }).catch(() => {});
         await page.waitForTimeout(30);
         const elapsed = Math.round(performance.now() - t0);
         if (elapsed > maxTabSwitchMs) maxTabSwitchMs = elapsed;
+        await auditVisibleListsOnCurrentTab(label);
       }
 
       if (checkReloadPersistence && visibleTabs.length >= 2) {
@@ -523,9 +556,19 @@ export async function auditLiveApp({
         /\bNaN\b/,
       ];
       const hits = JARGON_PATTERNS.map((re) => visibleText.match(re)?.[0]).filter(Boolean);
+      const navLabels = Array.from(
+        document.querySelectorAll('.bottom-nav button, .desktop-nav button, nav a, [role="tab"]')
+      )
+        .filter((el) => el.offsetParent !== null)
+        .map((el) => (el.textContent || '').replace(/\d+/g, '').trim())
+        .filter(Boolean);
+      const BAD_NAV_RE = /^(table|tables|crud|sql|json|debug|raw|observatory)$/i;
+      for (const lbl of navLabels) {
+        if (BAD_NAV_RE.test(lbl)) hits.push(`nav tab "${lbl}"`);
+      }
       return {
         ok: hits.length === 0,
-        detail: hits.length === 0 ? 'clean user-facing copy' : `Developer jargon found in visible UI: ${hits.join(', ')}`,
+        detail: hits.length === 0 ? 'clean user-facing copy & nav labels' : `Developer/widget jargon found in UI: ${hits.join(', ')}`,
       };
     });
 
@@ -592,6 +635,14 @@ export async function auditLiveApp({
       };
     });
 
+    const paginationCheck = {
+      ok: paginationOffenders.length === 0,
+      detail:
+        paginationOffenders.length === 0
+          ? 'all visible lists bounded <= 10 items on initial paint'
+          : `Unpaginated long lists detected: ${paginationOffenders.join(' | ')}`,
+    };
+
     const base = evaluateFounderInvariants({
       httpStatus: resp?.status() || 0,
       pageErrors,
@@ -610,6 +661,7 @@ export async function auditLiveApp({
       devJargonCheck,
       unassistedFormsCheck,
       inputStyleCheck,
+      paginationCheck,
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,
