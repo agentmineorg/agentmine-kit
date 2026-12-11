@@ -982,12 +982,12 @@ export async function runWeightedFlowSuite({
 }
 
 /**
- * Layer-2 (Ultra-Low-Cost Multimodal Vision Critic, ~0.04c/screen via gemini-3.5-flash-lite).
- * Inspects rendered mobile screenshots for aesthetic, visual-hierarchy, and UX craft flaws
- * that Layer-1 deterministic rules haven't encoded yet — and suggests which findings should be
- * promoted permanently down into Layer 1 ($0).
+ * Layer-3-Fast Autoregressive Multimodal Visual Critic (e.g. gemini-3.5-flash-lite).
+ * NOTE: Any autoregressive token-by-token LLM belongs to Layer 3 (cheaper tier), NOT Layer 2!
+ * Layer 2 is strictly reserved for NON-AUTOREGRESSIVE single-pass classifiers, scorers,
+ * embeddings, and Decisions API models returning typed/structured scores in one pass.
  */
-export async function auditVisualCraftLayer2(page, {
+export async function auditVisualCraftL3Fast(page, {
   screenName = 'Main Screen',
   apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '',
   model = 'gemini-3.5-flash-lite',
