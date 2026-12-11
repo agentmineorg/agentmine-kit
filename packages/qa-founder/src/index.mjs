@@ -171,6 +171,14 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.faviconCheck) {
+    add(
+      'valid_favicon_declared_and_loaded',
+      Boolean(metrics.faviconCheck.ok),
+      String(metrics.faviconCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -216,11 +224,12 @@ export async function auditLiveApp({
   tabSelector = '[data-tab], nav [role="tab"], .bottom-nav button, #bottom-nav button',
   videoStageSelector = '#player-stage, .player-stage, [data-video-stage]',
   bottomNavSelector = '#bottom-nav, .bottom-nav, nav[aria-label*="Principal" i], nav[aria-label*="Naveg" i]',
-  ignoreConsolePatterns = [/favicon\.ico/i],
+  ignoreConsolePatterns = [],
   extraHTTPHeaders = null,
   cookies = null,
   requireVersionedAssets = false,
   checkReloadPersistence = false,
+  checkFavicon = true,
   searchRoots = [],
   beforeSnapshot = null,
   afterSnapshot = null,
@@ -379,6 +388,28 @@ export async function auditLiveApp({
       return out;
     });
 
+    let faviconCheck = null;
+    if (checkFavicon) {
+      faviconCheck = await page.evaluate(async () => {
+        const link = document.querySelector('link[rel~="icon"][href]');
+        if (!link) return { ok: false, detail: 'Missing <link rel="icon" href="..."> in <head>' };
+        const href = link.href;
+        try {
+          const r = await fetch(href, { cache: 'no-store' });
+          const ct = String(r.headers.get('content-type') || '').toLowerCase();
+          const buf = await r.arrayBuffer();
+          const validType = /(?:image\/|icon|svg)/i.test(ct);
+          const ok = r.ok && validType && buf.byteLength > 20;
+          return {
+            ok,
+            detail: `href=${link.getAttribute('href')}, status=${r.status}, type=${ct}, bytes=${buf.byteLength}`,
+          };
+        } catch (err) {
+          return { ok: false, detail: `Failed fetching favicon ${href}: ${err?.message || err}` };
+        }
+      });
+    }
+
     if (typeof extraChecks === 'function') {
       const checkFn = (name, ok, detail = '') => customChecks.push({ name, ok: Boolean(ok), detail });
       await extraChecks({ page, context, check: checkFn, url, viewport: vp });
@@ -401,6 +432,7 @@ export async function auditLiveApp({
       ...(requireVersionedAssets ? { localAssetChecks: domMetrics.localAssetChecks } : {}),
       ...(tabReloadPersistence ? { tabReloadPersistence } : {}),
       ...(modelSelectorChecks.length > 0 ? { modelSelectorChecks } : {}),
+      ...(faviconCheck ? { faviconCheck } : {}),
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,
