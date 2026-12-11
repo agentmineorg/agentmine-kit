@@ -628,11 +628,13 @@ export async function auditLiveApp({
 
     const devJargonCheck = await page.evaluate(() => {
       const visibleNodes = Array.from(
-        document.querySelectorAll('main h1, main h2, main h3, main p, main .flow-detail, main label > span, main .ag-default-row .muted')
+        document.querySelectorAll('main h1, main h2, main h3, main p, main .flow-detail, main label > span, main .ag-default-row .muted, [role="alert"], .toast, .status-banner, .live-step-detail')
       ).filter((el) => el.offsetParent !== null);
       const visibleText = visibleNodes.map((el) => (el.textContent || '').trim()).join(' ');
       const JARGON_PATTERNS = [
         /\ballowlisted\b/i,
+        /\bApprove Ultra Domains\b/i,
+        /\bAutonomous Browser Bridge allowlist\b/i,
         /\bAES-256-GCM\b/i,
         /\bTime-Series Metrics\b/i,
         /\b\(Live API\)\b/i,
@@ -644,6 +646,11 @@ export async function auditLiveApp({
       for (const node of visibleNodes) {
         const raw = (node.textContent || '').trim();
         if (raw === '[]' || raw === '{}') hits.push(`raw JSON "${raw}"`);
+        // Catch machine-formatted concatenated walls of error text (e.g. 3+ repeated "Domain ... · Domain ...")
+        const dotSegments = raw.split(' · ').filter(Boolean);
+        if (raw.length > 260 && dotSegments.length >= 3 && /not enabled|blocked|failed|error/i.test(raw)) {
+          hits.push(`machine-wall error (${raw.length} chars, ${dotSegments.length} raw clauses)`);
+        }
       }
       const navLabels = Array.from(
         document.querySelectorAll('.bottom-nav button, .desktop-nav button, nav a, [role="tab"]')
