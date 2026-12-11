@@ -227,6 +227,22 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.scrollChromeRevealCheck) {
+    add(
+      'scroll_up_reveals_top_and_bottom_bars',
+      Boolean(metrics.scrollChromeRevealCheck.ok),
+      String(metrics.scrollChromeRevealCheck.detail || '')
+    );
+  }
+
+  if (metrics.subtabsThumbZoneCheck) {
+    add(
+      'subtabs_in_bottom_thumb_zone_mobile',
+      Boolean(metrics.subtabsThumbZoneCheck.ok),
+      String(metrics.subtabsThumbZoneCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -391,8 +407,10 @@ export async function auditLiveApp({
     let tabReloadPersistence = null;
     const paginationOffenders = [];
     const inputOffendersAcrossTabs = [];
+    const subtabsOffendersAcrossTabs = [];
+    let subtabsCheckedCount = 0;
     const auditVisibleListsOnCurrentTab = async (tabLabel = 'initial') => {
-      const { listBad, inputBad } = await page.evaluate((maxAllowed) => {
+      const { listBad, inputBad, subtabBad, subtabsFound } = await page.evaluate((maxAllowed) => {
         const containers = Array.from(
           document.querySelectorAll('.review-list, .activity-list, .personas-list, .learned-list, tbody, [data-paginated-list]')
         ).filter((el) => {
@@ -439,18 +457,51 @@ export async function auditLiveApp({
             inputBadOut.push(`${inp.id || inp.name || 'input'} crushed (${Math.round(r.width)}px < 140px for "${ph.slice(0, 18)}")`);
           }
         }
-        return { listBad: listBadOut, inputBad: inputBadOut };
+        // Mobile sub-tab thumb-zone check: on <= 780px viewports, sub-tab bars MUST dock in the bottom thumb zone (never top!)
+        const subtabBadOut = [];
+        let subtabsFoundCount = 0;
+        if (window.innerWidth <= 780) {
+          const bNav = document.querySelector('.ui-bottom-nav, .bottom-nav, #bottom-nav');
+          const bNavRect = bNav && getComputedStyle(bNav).display !== 'none' ? bNav.getBoundingClientRect() : null;
+          const subBars = Array.from(
+            document.querySelectorAll('.ui-subtab-bar, .subtab-header, [data-subtab-bar]')
+          ).filter((el) => {
+            const st = getComputedStyle(el);
+            if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
+            const panel = el.closest('.tab-panel');
+            if (panel && getComputedStyle(panel).display === 'none') return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          });
+          subtabsFoundCount = subBars.length;
+          for (const bar of subBars) {
+            const r = bar.getBoundingClientRect();
+            const id = bar.getAttribute('data-subtab-bar') || bar.className || 'subtab-bar';
+            if (r.top < window.innerHeight * 0.55) {
+              subtabBadOut.push(`${id} parked at top (top=${Math.round(r.top)}px < ${Math.round(window.innerHeight * 0.55)}px thumb zone)`);
+            }
+            if (r.height > 52) {
+              subtabBadOut.push(`${id} too tall (${Math.round(r.height)}px > 52px)`);
+            }
+            if (bNavRect && r.bottom > bNavRect.top + 2) {
+              subtabBadOut.push(`${id} overlaps bottom nav (bottom=${Math.round(r.bottom)}px > navTop=${Math.round(bNavRect.top)}px)`);
+            }
+          }
+        }
+        return { listBad: listBadOut, inputBad: inputBadOut, subtabBad: subtabBadOut, subtabsFound: subtabsFoundCount };
       }, 10);
       for (const b of listBad) paginationOffenders.push(`${tabLabel}: ${b}`);
       for (const b of inputBad) inputOffendersAcrossTabs.push(`${tabLabel}: ${b}`);
+      for (const b of subtabBad) subtabsOffendersAcrossTabs.push(`${tabLabel}: ${b}`);
+      subtabsCheckedCount += subtabsFound;
     };
     await auditVisibleListsOnCurrentTab('initial');
     const tabButtons = page.locator(tabSelector);
-    const tabCount = Math.min(await tabButtons.count(), 6);
+    const totalTabMatches = await tabButtons.count();
     const visibleTabs = [];
-    if (tabCount >= 2) {
+    if (totalTabMatches >= 2) {
       maxTabSwitchMs = 0;
-      for (let i = 0; i < tabCount; i += 1) {
+      for (let i = 0; i < totalTabMatches && visibleTabs.length < 6; i += 1) {
         const btn = tabButtons.nth(i);
         if (!(await btn.isVisible())) continue;
         visibleTabs.push(btn);
@@ -680,6 +731,51 @@ export async function auditLiveApp({
           : `Unpaginated long lists detected: ${paginationOffenders.join(' | ')}`,
     };
 
+    const subtabsThumbZoneCheck =
+      subtabsCheckedCount > 0 || subtabsOffendersAcrossTabs.length > 0
+        ? {
+            ok: subtabsOffendersAcrossTabs.length === 0,
+            detail:
+              subtabsOffendersAcrossTabs.length === 0
+                ? `${subtabsCheckedCount} sub-tab bar(s) docked cleanly in bottom thumb zone`
+                : `Sub-tabs violated mobile thumb zone: ${subtabsOffendersAcrossTabs.join(' | ')}`,
+          }
+        : null;
+
+    // Layer-1 ($0) scroll-up chrome reveal check:
+    // Scroll down to trigger auto-hide, then scroll slightly UP (still mid-page!) and assert BOTH top bar & bottom nav reappear in viewport!
+    const scrollChromeRevealCheck = await (async () => {
+      const scrollable = await page.evaluate(
+        () => document.documentElement.scrollHeight > window.innerHeight + 180 && Boolean(document.querySelector('.ui-top-bar'))
+      );
+      if (!scrollable) return null;
+      await page.evaluate(() => window.scrollTo(0, 260));
+      await page.waitForTimeout(220);
+      await page.evaluate(() => window.scrollTo(0, 180));
+      await page.waitForTimeout(240);
+      const res = await page.evaluate(() => {
+        const topBar = document.querySelector('.ui-top-bar');
+        const bottomNav = document.querySelector('.ui-bottom-nav');
+        const tr = topBar ? topBar.getBoundingClientRect() : null;
+        const br = bottomNav && bottomNav.offsetParent !== null ? bottomNav.getBoundingClientRect() : null;
+        const topVisible = Boolean(tr && tr.top >= -2 && tr.bottom >= 24);
+        const bottomVisible = !br || (br.bottom <= window.innerHeight + 2 && br.top < window.innerHeight);
+        return {
+          scrollY: Math.round(window.scrollY),
+          topVisible,
+          topRectTop: tr ? Math.round(tr.top) : null,
+          bottomVisible,
+          hiddenClass: document.body.classList.contains('ui-chrome-hidden'),
+        };
+      });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(80);
+      return {
+        ok: res.topVisible && res.bottomVisible && !res.hiddenClass,
+        detail: `y=${res.scrollY}, topVisible=${res.topVisible}(top=${res.topRectTop}px), bottomVisible=${res.bottomVisible}`,
+      };
+    })();
+
     const base = evaluateFounderInvariants({
       httpStatus: resp?.status() || 0,
       pageErrors,
@@ -699,6 +795,8 @@ export async function auditLiveApp({
       unassistedFormsCheck,
       inputStyleCheck,
       paginationCheck,
+      ...(scrollChromeRevealCheck ? { scrollChromeRevealCheck } : {}),
+      ...(subtabsThumbZoneCheck ? { subtabsThumbZoneCheck } : {}),
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,

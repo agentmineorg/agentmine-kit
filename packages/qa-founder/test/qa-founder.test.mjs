@@ -64,6 +64,8 @@ test('evaluateFounderInvariants passes healthy mobile app and catches wrapped bo
     unassistedFormsCheck: { ok: false, detail: 'captureSignalForm (11 manual fields, no AI Auto-Fill)' },
     inputStyleCheck: { ok: false, detail: 'Unstyled/browser-default inputs detected: quickSignalInput' },
     paginationCheck: { ok: false, detail: 'Unpaginated long lists detected: activity: qaLedgerList (20 visible items > 10 cap)' },
+    scrollChromeRevealCheck: { ok: false, detail: 'y=180, topVisible=false(top=-180px), bottomVisible=true' },
+    subtabsThumbZoneCheck: { ok: false, detail: 'settings: settings parked at top (top=60px < 464px thumb zone)' },
     maxTabSwitchMs: 410,
     videoStages: [{ id: 'player-stage', cursor: 'pointer' }],
   });
@@ -83,6 +85,8 @@ test('evaluateFounderInvariants passes healthy mobile app and catches wrapped bo
   assert.ok(failedNames.includes('zero_unassisted_long_forms'));
   assert.ok(failedNames.includes('consistent_input_styling'));
   assert.ok(failedNames.includes('bounded_list_pagination'));
+  assert.ok(failedNames.includes('scroll_up_reveals_top_and_bottom_bars'));
+  assert.ok(failedNames.includes('subtabs_in_bottom_thumb_zone_mobile'));
   assert.ok(failedNames.includes('instant_tab_transitions_under_250ms'));
   assert.ok(failedNames.includes('zero_firefox_android_tap_highlight_trap_on_video_stages'));
 });

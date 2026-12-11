@@ -233,6 +233,32 @@ export function attachScrollChrome({
   const ctrl = createScrollChromeController({ downThreshold, upThreshold, pinTopPx });
   let ticking = false;
 
+  // Promote .ui-top-bar to fixed positioning with reserved body padding so upward scroll
+  // ALWAYS reveals the top bar cleanly in every mobile browser (even if an ancestor sets overflow-x)
+  const topBar = doc.querySelector?.('.ui-top-bar');
+  let appliedFixedTop = false;
+  if (topBar && doc.documentElement?.style) {
+    const h = Math.round(topBar.getBoundingClientRect?.().height || 0);
+    if (h >= 28 && h <= 72) {
+      doc.documentElement.style.setProperty('--ui-topbar-h', `${h}px`);
+    }
+    doc.body.classList.add('ui-fixed-topbar');
+    appliedFixedTop = true;
+  }
+
+  // Measure .ui-bottom-nav height so bottom-docked .ui-subtab-bar aligns with 0px gap / 0px overlap
+  const syncBottomNavHeight = () => {
+    const bNav = doc.querySelector?.('.ui-bottom-nav');
+    if (bNav && doc.documentElement?.style) {
+      const bh = Math.round(bNav.getBoundingClientRect?.().height || 0);
+      if (bh >= 40 && bh <= 96) {
+        doc.documentElement.style.setProperty('--ui-bottom-nav-h', `${bh}px`);
+      }
+    }
+  };
+  syncBottomNavHeight();
+  win.addEventListener('resize', syncBottomNavHeight, { passive: true });
+
   const isInputFocused = () => {
     const tag = doc.activeElement?.tagName;
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
@@ -255,10 +281,18 @@ export function attachScrollChrome({
   };
 
   win.addEventListener('scroll', onScroll, { passive: true });
-  return () => {
-    win.removeEventListener('scroll', onScroll);
+  const reveal = () => {
+    ctrl.reset(win.scrollY || doc.documentElement.scrollTop || 0);
     doc.body.classList.remove('ui-chrome-hidden');
   };
+  const detach = () => {
+    win.removeEventListener('scroll', onScroll);
+    win.removeEventListener('resize', syncBottomNavHeight);
+    doc.body.classList.remove('ui-chrome-hidden');
+    if (appliedFixedTop) doc.body.classList.remove('ui-fixed-topbar');
+  };
+  detach.reveal = reveal;
+  return detach;
 }
 
 /**
@@ -342,9 +376,33 @@ export function wireUiShell({
     ? attachScrollChrome({
         win,
         doc,
-        isPaused: () => Boolean(popover && !popover.classList.contains('hidden')),
+        isPaused: () => Boolean(
+          (popover && !popover.classList.contains('hidden')) ||
+          doc.querySelector?.('.modal-backdrop:not(.hidden), [role="dialog"]:not(.hidden)')
+        ),
       })
     : () => {};
+
+  // Native X/iOS pattern: tapping an already-active bottom tab or sub-tab (or double-tapping) smoothly scrolls to top & reveals bars
+  let lastTapTab = null;
+  let lastTapAt = 0;
+  const onNavTabClick = (e) => {
+    const tabBtn = e.target?.closest?.('[data-tab], .bottom-tab, .ui-subtab, button[role="tab"]');
+    if (!tabBtn) return;
+    if (!tabBtn.closest?.('.ui-bottom-nav, .ui-subtab-bar')) return;
+    if (typeof detachScroll.reveal === 'function') detachScroll.reveal();
+    else doc.body.classList.remove('ui-chrome-hidden');
+    const now = Date.now();
+    const isAlreadyActive = tabBtn.classList.contains('active') || tabBtn.getAttribute('aria-selected') === 'true';
+    const isDoubleTap = lastTapTab === tabBtn && now - lastTapAt < 420;
+    lastTapTab = tabBtn;
+    lastTapAt = now;
+    const y = win?.scrollY || doc.documentElement?.scrollTop || 0;
+    if ((isAlreadyActive || isDoubleTap) && y > 24 && typeof win?.scrollTo === 'function') {
+      win.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+  doc.addEventListener('click', onNavTabClick, true);
 
   return {
     getPrefs: () => ({ ...prefs }),
@@ -352,9 +410,14 @@ export function wireUiShell({
       prefs = normalizePrefs({ ...prefs, ...patch });
       sync(true);
     },
+    revealChrome: () => {
+      if (typeof detachScroll.reveal === 'function') detachScroll.reveal();
+      else doc.body.classList.remove('ui-chrome-hidden');
+    },
     destroy() {
       menuBtn?.removeEventListener('click', onMenuClick);
       doc.removeEventListener('click', onDocClick);
+      doc.removeEventListener('click', onNavTabClick, true);
       detachSwipe();
       detachScroll();
     },
