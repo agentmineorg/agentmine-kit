@@ -99,6 +99,33 @@ export function evaluateFounderInvariants(metrics = {}) {
     add('mobile_thumb_zone_bottom_nav', inThumbZone, JSON.stringify(metrics.bottomNavRect));
   }
 
+  if (Array.isArray(metrics.bottomNavTabRects) && metrics.bottomNavTabRects.length >= 2) {
+    const firstTop = metrics.bottomNavTabRects[0].top;
+    const innerH = Number(metrics.innerHeight || 844);
+    const wrapped = metrics.bottomNavTabRects.filter((t) => Math.abs(t.top - firstTop) > 3);
+    const clipped = metrics.bottomNavTabRects.filter((t) => t.bottom > innerH + 2 || t.height < 24);
+    const tallBar = metrics.bottomNavRect && metrics.bottomNavRect.height > 78;
+    const ok = wrapped.length === 0 && clipped.length === 0 && !tallBar;
+    add(
+      'single_row_bottom_nav_no_wrapping',
+      ok,
+      ok
+        ? `tabs=${metrics.bottomNavTabRects.length}, rowTop=${firstTop}px, navH=${metrics.bottomNavRect?.height || 0}px`
+        : JSON.stringify({ wrapped, clipped, navHeight: metrics.bottomNavRect?.height || 0 })
+    );
+  }
+
+  if (Array.isArray(metrics.localAssetChecks) && metrics.localAssetChecks.length > 0) {
+    const unversioned = metrics.localAssetChecks.filter((a) => !a.hasVersionParam);
+    add(
+      'versioned_local_assets_no_cache_skew',
+      unversioned.length === 0,
+      unversioned.length === 0
+        ? `versioned=${metrics.localAssetChecks.length}`
+        : `unversioned local assets (risk of Cloudflare cache skew): ${unversioned.map((a) => a.href).join(', ')}`
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -145,6 +172,9 @@ export async function auditLiveApp({
   videoStageSelector = '#player-stage, .player-stage, [data-video-stage]',
   bottomNavSelector = '#bottom-nav, .bottom-nav, nav[aria-label*="Principal" i], nav[aria-label*="Naveg" i]',
   ignoreConsolePatterns = [/favicon\.ico/i],
+  extraHTTPHeaders = null,
+  cookies = null,
+  requireVersionedAssets = false,
   searchRoots = [],
   beforeSnapshot = null,
   afterSnapshot = null,
@@ -172,7 +202,13 @@ export async function auditLiveApp({
   const customChecks = [];
 
   try {
-    const context = await browser.newContext({ viewport: vp });
+    const context = await browser.newContext({
+      viewport: vp,
+      ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+    });
+    if (Array.isArray(cookies) && cookies.length > 0) {
+      await context.addCookies(cookies);
+    }
     const page = await context.newPage();
 
     page.on('console', (msg) => {
@@ -195,10 +231,37 @@ export async function auditLiveApp({
       ({ bottomNavSel, videoStageSel }) => {
         const nav = document.querySelector(bottomNavSel);
         const navRect = nav && nav.offsetParent !== null ? nav.getBoundingClientRect() : null;
+        const navTabs = nav && nav.offsetParent !== null
+          ? Array.from(nav.querySelectorAll('button, a, [role="tab"]'))
+              .filter((el) => {
+                const st = getComputedStyle(el);
+                return st.display !== 'none' && st.visibility !== 'hidden';
+              })
+              .map((el) => {
+                const r = el.getBoundingClientRect();
+                return {
+                  text: (el.textContent || '').trim().slice(0, 24),
+                  top: Math.round(r.top),
+                  bottom: Math.round(r.bottom),
+                  left: Math.round(r.left),
+                  width: Math.round(r.width),
+                  height: Math.round(r.height),
+                };
+              })
+          : [];
         const stages = Array.from(document.querySelectorAll(videoStageSel)).map((el) => ({
           id: el.id || el.className,
           cursor: getComputedStyle(el).cursor,
         }));
+        const localAssets = [];
+        for (const el of document.querySelectorAll('link[rel="stylesheet"][href], script[src]')) {
+          const raw = el.getAttribute('href') || el.getAttribute('src') || '';
+          if (!raw || raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('//')) continue;
+          localAssets.push({
+            href: raw,
+            hasVersionParam: /[?&](?:v|ver|hash|t)=[^&]+/i.test(raw),
+          });
+        }
         return {
           title: document.title,
           innerWidth: window.innerWidth,
@@ -211,6 +274,8 @@ export async function auditLiveApp({
                 height: Math.round(navRect.height),
               }
             : null,
+          bottomNavTabRects: navTabs,
+          localAssetChecks: localAssets,
           videoStages: stages,
         };
       },
@@ -254,6 +319,8 @@ export async function auditLiveApp({
       innerWidth: domMetrics.innerWidth,
       innerHeight: domMetrics.innerHeight,
       bottomNavRect: domMetrics.bottomNavRect,
+      bottomNavTabRects: domMetrics.bottomNavTabRects,
+      ...(requireVersionedAssets ? { localAssetChecks: domMetrics.localAssetChecks } : {}),
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,
@@ -467,4 +534,208 @@ export async function auditSkinThemeMatrix(page, {
     }
   }
   return { ok: failures.length === 0, combinationsChecked, failures };
+}
+
+/**
+ * Pure Layer-1 scorer for weighted core use-case flows + QA execution time optimization trend.
+ */
+export function summarizeWeightedFlowReport({
+  appName = 'app',
+  baseUrl = '',
+  viewport = '390x844',
+  flows = [],
+  totalDurationMs = 0,
+  previousHistory = [],
+  maxSuiteMs = 30_000,
+  ranAt = new Date().toISOString(),
+} = {}) {
+  let totalWeight = 0;
+  let passedWeight = 0;
+  for (const f of flows) {
+    const w = Math.max(1, Number(f.weight || 1));
+    totalWeight += w;
+    if (f.ok) passedWeight += w;
+  }
+  const weightedScore = totalWeight > 0 ? Math.round((passedWeight / totalWeight) * 100) : 100;
+  const slowestFlow = [...flows].sort((a, b) => (b.durationMs || 0) - (a.durationMs || 0))[0] || null;
+  const prev = Array.isArray(previousHistory) && previousHistory.length > 0 ? previousHistory[0] : null;
+  const deltaDurationMs = prev && typeof prev.totalDurationMs === 'number'
+    ? Math.round(totalDurationMs - prev.totalDurationMs)
+    : 0;
+  const speedTrend =
+    !prev ? 'baseline' : deltaDurationMs <= -150 ? 'faster' : deltaDurationMs >= 250 ? 'slower' : 'steady';
+
+  return {
+    appName,
+    baseUrl,
+    viewport,
+    ranAt,
+    ok: flows.every((f) => f.ok),
+    weightedScore,
+    passedFlows: flows.filter((f) => f.ok).length,
+    totalFlows: flows.length,
+    totalDurationMs: Math.round(totalDurationMs),
+    withinBudget: totalDurationMs <= maxSuiteMs,
+    maxSuiteMs,
+    deltaDurationMs,
+    speedTrend,
+    slowestFlow: slowestFlow ? { id: slowestFlow.id, name: slowestFlow.name, durationMs: slowestFlow.durationMs } : null,
+    flows,
+  };
+}
+
+/**
+ * Reusable Layer-1 ($0) Weighted Core Use-Case Flow Simulator.
+ * Reuses a single Chromium browser instance across all flows to optimize QA runtime,
+ * times every flow + step in ms, tracks failed HTTP 4xx/5xx responses & console errors,
+ * computes a weighted readiness score, and persists latest report + optimization history.
+ */
+export async function runWeightedFlowSuite({
+  appName = 'agentmine-app',
+  baseUrl,
+  viewport = { width: 390, height: 844 },
+  extraHTTPHeaders = null,
+  cookies = null,
+  flows = [],
+  reportDir = null,
+  maxSuiteMs = 30_000,
+  searchRoots = [],
+} = {}) {
+  if (!baseUrl) throw new Error('runWeightedFlowSuite requires baseUrl');
+  const vp = parseViewport(viewport);
+  const suiteT0 = performance.now();
+  const pw = await loadPlaywright(searchRoots);
+  const executablePath = findChromeBinary();
+
+  let previousHistory = [];
+  const historyPath = reportDir ? path.join(reportDir, 'history.json') : null;
+  const reportPath = reportDir ? path.join(reportDir, 'latest-report.json') : null;
+  if (historyPath && fs.existsSync(historyPath)) {
+    try {
+      previousHistory = JSON.parse(fs.readFileSync(historyPath, 'utf8'));
+    } catch {
+      previousHistory = [];
+    }
+  }
+
+  const browser = await pw.chromium.launch({
+    headless: true,
+    executablePath,
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+  });
+
+  const flowResults = [];
+  try {
+    const context = await browser.newContext({
+      viewport: vp,
+      ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
+    });
+    if (Array.isArray(cookies) && cookies.length > 0) {
+      await context.addCookies(cookies);
+    }
+
+    for (const flow of flows) {
+      const flowT0 = performance.now();
+      const page = await context.newPage();
+      const consoleErrors = [];
+      const pageErrors = [];
+      const httpErrors = [];
+      const steps = [];
+
+      page.on('console', (m) => {
+        if (m.type() === 'error') consoleErrors.push(m.text());
+      });
+      page.on('pageerror', (e) => pageErrors.push(e?.message || String(e)));
+      page.on('response', (res) => {
+        if (res.status() >= 400 && !/favicon\.ico/i.test(res.url())) {
+          httpErrors.push({ status: res.status(), url: res.url() });
+        }
+      });
+
+      const step = async (label, fn) => {
+        const s0 = performance.now();
+        try {
+          const detail = await fn();
+          steps.push({
+            label,
+            ok: true,
+            durationMs: Math.round(performance.now() - s0),
+            detail: typeof detail === 'string' ? detail : '',
+          });
+        } catch (err) {
+          steps.push({
+            label,
+            ok: false,
+            durationMs: Math.round(performance.now() - s0),
+            detail: err?.message || String(err),
+          });
+          throw err;
+        }
+      };
+
+      let error = '';
+      try {
+        await flow.run({ page, context, baseUrl, viewport: vp, step });
+      } catch (err) {
+        error = err?.message || String(err);
+      } finally {
+        await page.close();
+      }
+
+      const durationMs = Math.round(performance.now() - flowT0);
+      const slaMs = Number(flow.slaMs || 0);
+      const slaOk = !slaMs || durationMs <= slaMs;
+      const ok = !error && slaOk && consoleErrors.length === 0 && pageErrors.length === 0 && httpErrors.length === 0;
+
+      flowResults.push({
+        id: flow.id || `flow_${flowResults.length + 1}`,
+        name: flow.name || 'Unnamed Flow',
+        weight: Math.max(1, Number(flow.weight || 1)),
+        slaMs: slaMs || null,
+        slaOk,
+        ok,
+        durationMs,
+        steps,
+        error: error || (!slaOk ? `Exceeded SLA (${durationMs}ms > ${slaMs}ms)` : ''),
+        consoleErrors,
+        pageErrors,
+        httpErrors,
+      });
+    }
+
+    await context.close();
+  } finally {
+    await browser.close();
+  }
+
+  const totalDurationMs = Math.round(performance.now() - suiteT0);
+  const report = summarizeWeightedFlowReport({
+    appName,
+    baseUrl,
+    viewport: `${vp.width}x${vp.height}`,
+    flows: flowResults,
+    totalDurationMs,
+    previousHistory,
+    maxSuiteMs,
+  });
+
+  if (reportDir) {
+    fs.mkdirSync(reportDir, { recursive: true });
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
+    const nextHistory = [
+      {
+        ranAt: report.ranAt,
+        ok: report.ok,
+        weightedScore: report.weightedScore,
+        passedFlows: report.passedFlows,
+        totalFlows: report.totalFlows,
+        totalDurationMs: report.totalDurationMs,
+        baseUrl: report.baseUrl,
+      },
+      ...previousHistory,
+    ].slice(0, 30);
+    fs.writeFileSync(historyPath, JSON.stringify(nextHistory, null, 2));
+  }
+
+  return report;
 }

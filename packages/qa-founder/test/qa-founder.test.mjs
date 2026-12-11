@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateFounderInvariants, parseViewport, computeContrastRatio } from '../src/index.mjs';
+import {
+  evaluateFounderInvariants,
+  parseViewport,
+  computeContrastRatio,
+  summarizeWeightedFlowReport,
+} from '../src/index.mjs';
 
 test('parseViewport parses strings and objects safely', () => {
   assert.deepEqual(parseViewport('390x844'), { width: 390, height: 844 });
@@ -8,7 +13,7 @@ test('parseViewport parses strings and objects safely', () => {
   assert.deepEqual(parseViewport('invalid'), { width: 390, height: 844 });
 });
 
-test('evaluateFounderInvariants passes healthy mobile app and catches Firefox tap-highlight + overflow bugs', () => {
+test('evaluateFounderInvariants passes healthy mobile app and catches wrapped bottom tabs, cache skew & overflow bugs', () => {
   const clean = evaluateFounderInvariants({
     httpStatus: 200,
     pageErrors: [],
@@ -17,6 +22,16 @@ test('evaluateFounderInvariants passes healthy mobile app and catches Firefox ta
     innerWidth: 390,
     innerHeight: 844,
     bottomNavRect: { top: 786, bottom: 844, height: 58 },
+    bottomNavTabRects: [
+      { text: 'Review', top: 786, bottom: 844, left: 0, width: 97, height: 58 },
+      { text: 'Signals', top: 786, bottom: 844, left: 97, width: 97, height: 58 },
+      { text: 'AI Studio', top: 786, bottom: 844, left: 194, width: 97, height: 58 },
+      { text: 'Table', top: 786, bottom: 844, left: 291, width: 99, height: 58 },
+    ],
+    localAssetChecks: [
+      { href: '/styles.css?v=abc12345', hasVersionParam: true },
+      { href: '/app.js?v=def67890', hasVersionParam: true },
+    ],
     maxTabSwitchMs: 84,
     videoStages: [{ id: 'player-stage', cursor: 'default' }],
     sideEffectCheck: { ok: true, detail: 'before=8, after=8' },
@@ -31,6 +46,14 @@ test('evaluateFounderInvariants passes healthy mobile app and catches Firefox ta
     scrollWidth: 428,
     innerWidth: 390,
     innerHeight: 844,
+    bottomNavRect: { top: 786, bottom: 844, height: 58 },
+    bottomNavTabRects: [
+      { text: 'Review', top: 786, bottom: 844, left: 0, width: 130, height: 58 },
+      { text: 'Signals', top: 786, bottom: 844, left: 130, width: 130, height: 58 },
+      { text: 'AI Studio', top: 786, bottom: 844, left: 260, width: 130, height: 58 },
+      { text: 'Table', top: 844, bottom: 902, left: 0, width: 130, height: 58 },
+    ],
+    localAssetChecks: [{ href: '/styles.css', hasVersionParam: false }],
     maxTabSwitchMs: 410,
     videoStages: [{ id: 'player-stage', cursor: 'pointer' }],
   });
@@ -38,8 +61,29 @@ test('evaluateFounderInvariants passes healthy mobile app and catches Firefox ta
   const failedNames = buggy.failed.map((f) => f.name);
   assert.ok(failedNames.includes('zero_page_errors'));
   assert.ok(failedNames.includes('zero_horizontal_overflow'));
+  assert.ok(failedNames.includes('single_row_bottom_nav_no_wrapping'));
+  assert.ok(failedNames.includes('versioned_local_assets_no_cache_skew'));
   assert.ok(failedNames.includes('instant_tab_transitions_under_250ms'));
   assert.ok(failedNames.includes('zero_firefox_android_tap_highlight_trap_on_video_stages'));
+});
+
+test('summarizeWeightedFlowReport computes weighted score and runtime optimization trend', () => {
+  const report = summarizeWeightedFlowReport({
+    appName: 'desk',
+    baseUrl: 'https://desk.agentmine.org',
+    totalDurationMs: 4200,
+    previousHistory: [{ totalDurationMs: 5100 }],
+    flows: [
+      { id: 'f1', name: 'Core Review', weight: 3, ok: true, durationMs: 1800 },
+      { id: 'f2', name: 'Signals', weight: 2, ok: true, durationMs: 1400 },
+      { id: 'f3', name: 'Table', weight: 1, ok: false, durationMs: 1000 },
+    ],
+  });
+  assert.equal(report.ok, false);
+  assert.equal(report.weightedScore, 83);
+  assert.equal(report.speedTrend, 'faster');
+  assert.equal(report.deltaDurationMs, -900);
+  assert.equal(report.slowestFlow.id, 'f1');
 });
 
 test('computeContrastRatio measures WCAG 2.1 contrast accurately', () => {
