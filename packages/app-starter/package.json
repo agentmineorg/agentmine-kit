@@ -1,0 +1,13 @@
+{
+  "name": "@agentmine/app-starter",
+  "version": "1.0.0",
+  "description": "Golden Layer-1 ($0) AgentMine web app scaffold pre-wired with ui-shell, data-grid, qa-founder, 0ms theme boot, favicon, hash-busted assets, bottom thumb-zone sub-tabs, and pre-push QA gate.",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "bin": {
+    "agentmine-new": "./bin/agentmine-new.mjs"
+  }
+}

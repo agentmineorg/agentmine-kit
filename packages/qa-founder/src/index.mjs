@@ -627,10 +627,10 @@ export async function auditLiveApp({
     });
 
     const devJargonCheck = await page.evaluate(() => {
-      const visibleText = Array.from(document.querySelectorAll('main h1, main h2, main h3, main p, main .flow-detail, main label > span'))
-        .filter((el) => el.offsetParent !== null)
-        .map((el) => (el.textContent || '').trim())
-        .join(' ');
+      const visibleNodes = Array.from(
+        document.querySelectorAll('main h1, main h2, main h3, main p, main .flow-detail, main label > span, main .ag-default-row .muted')
+      ).filter((el) => el.offsetParent !== null);
+      const visibleText = visibleNodes.map((el) => (el.textContent || '').trim()).join(' ');
       const JARGON_PATTERNS = [
         /\ballowlisted\b/i,
         /\bAES-256-GCM\b/i,
@@ -638,8 +638,13 @@ export async function auditLiveApp({
         /\b\(Live API\)\b/i,
         /\bundefined\b/,
         /\bNaN\b/,
+        /\[object Object\]/,
       ];
       const hits = JARGON_PATTERNS.map((re) => visibleText.match(re)?.[0]).filter(Boolean);
+      for (const node of visibleNodes) {
+        const raw = (node.textContent || '').trim();
+        if (raw === '[]' || raw === '{}') hits.push(`raw JSON "${raw}"`);
+      }
       const navLabels = Array.from(
         document.querySelectorAll('.bottom-nav button, .desktop-nav button, nav a, [role="tab"]')
       )
@@ -697,6 +702,7 @@ export async function auditLiveApp({
         document.querySelectorAll('input[type="text"], input[type="url"], input[type="search"], input[type="password"], input[type="number"], textarea, select')
       ).filter((el) => {
         if (el.closest('details:not([open])')) return false;
+        if (el.classList.contains('ag-page-input')) return false;
         const st = getComputedStyle(el);
         return st.display !== 'none' && st.visibility !== 'hidden';
       });
