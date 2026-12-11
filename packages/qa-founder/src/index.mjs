@@ -203,6 +203,14 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.unassistedFormsCheck) {
+    add(
+      'zero_unassisted_long_forms',
+      Boolean(metrics.unassistedFormsCheck.ok),
+      String(metrics.unassistedFormsCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -513,6 +521,42 @@ export async function auditLiveApp({
       };
     });
 
+    const unassistedFormsCheck = await page.evaluate(() => {
+      const forms = Array.from(document.querySelectorAll('form'));
+      const offenders = [];
+      for (const form of forms) {
+        const id = form.id || form.getAttribute('aria-label') || 'unnamed-form';
+        // Count top-level manual input fields (excluding hidden inputs, checkboxes, ranges, and anything tucked inside collapsed <details>)
+        const manualFields = Array.from(form.querySelectorAll('input, textarea, select')).filter((el) => {
+          const type = String(el.getAttribute('type') || '').toLowerCase();
+          if (type === 'hidden' || type === 'checkbox' || type === 'radio' || type === 'range' || type === 'submit' || type === 'button') {
+            return false;
+          }
+          const inClosedDetails = el.closest('details:not([open])');
+          if (inClosedDetails) return false;
+          return true;
+        });
+        const longTextFields = manualFields.filter((el) => el.tagName === 'TEXTAREA').length;
+        const scope = form.closest('.card, .modal-sheet, section') || form;
+        const hasAiAssist = Boolean(
+          scope.querySelector('[data-ai-autofill]') ||
+            Array.from(scope.querySelectorAll('button')).some((b) =>
+              /auto-?(fill|learn|build|generate|draft|sync)/i.test(b.textContent || '')
+            )
+        );
+        if ((manualFields.length > 3 || longTextFields >= 2) && !hasAiAssist) {
+          offenders.push(`${id} (${manualFields.length} manual fields, ${longTextFields} textareas, no AI Auto-Fill)`);
+        }
+      }
+      return {
+        ok: offenders.length === 0,
+        detail:
+          offenders.length === 0
+            ? `forms=${forms.length}, all long forms AI-assisted or <=3 fields`
+            : `Unassisted long forms detected: ${offenders.join(' | ')}`,
+      };
+    });
+
     const base = evaluateFounderInvariants({
       httpStatus: resp?.status() || 0,
       pageErrors,
@@ -529,6 +573,7 @@ export async function auditLiveApp({
       ...(apiKeysCheck ? { apiKeysCheck } : {}),
       ...(filterGroupsCheck ? { filterGroupsCheck } : {}),
       devJargonCheck,
+      unassistedFormsCheck,
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,
