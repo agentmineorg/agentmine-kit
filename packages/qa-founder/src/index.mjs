@@ -211,6 +211,14 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.inputStyleCheck) {
+    add(
+      'consistent_input_styling',
+      Boolean(metrics.inputStyleCheck.ok),
+      String(metrics.inputStyleCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -557,6 +565,33 @@ export async function auditLiveApp({
       };
     });
 
+    const inputStyleCheck = await page.evaluate(() => {
+      const inputs = Array.from(
+        document.querySelectorAll('input[type="text"], input[type="url"], input[type="search"], input[type="password"], input[type="number"], textarea, select')
+      ).filter((el) => {
+        if (el.closest('details:not([open])')) return false;
+        const st = getComputedStyle(el);
+        return st.display !== 'none' && st.visibility !== 'hidden';
+      });
+      const bad = [];
+      for (const el of inputs) {
+        const st = getComputedStyle(el);
+        const radius = parseFloat(st.borderTopLeftRadius || '0');
+        const padLeft = parseFloat(st.paddingLeft || '0');
+        const borderStyle = String(st.borderTopStyle || '');
+        if (borderStyle === 'inset' || borderStyle === 'outset' || radius < 4 || padLeft < 6) {
+          bad.push(`${el.id || el.name || el.tagName}(r=${radius}px, pl=${padLeft}px, bs=${borderStyle})`);
+        }
+      }
+      return {
+        ok: bad.length === 0,
+        detail:
+          bad.length === 0
+            ? `inputs=${inputs.length}, all themed consistently`
+            : `Unstyled/browser-default inputs detected: ${bad.join(', ')}`,
+      };
+    });
+
     const base = evaluateFounderInvariants({
       httpStatus: resp?.status() || 0,
       pageErrors,
@@ -574,6 +609,7 @@ export async function auditLiveApp({
       ...(filterGroupsCheck ? { filterGroupsCheck } : {}),
       devJargonCheck,
       unassistedFormsCheck,
+      inputStyleCheck,
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,
