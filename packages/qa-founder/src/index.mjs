@@ -390,26 +390,59 @@ export async function auditLiveApp({
     let maxTabSwitchMs = null;
     let tabReloadPersistence = null;
     const paginationOffenders = [];
+    const inputOffendersAcrossTabs = [];
     const auditVisibleListsOnCurrentTab = async (tabLabel = 'initial') => {
-      const found = await page.evaluate((maxAllowed) => {
+      const { listBad, inputBad } = await page.evaluate((maxAllowed) => {
         const containers = Array.from(
           document.querySelectorAll('.review-list, .activity-list, .personas-list, .learned-list, tbody, [data-paginated-list]')
         ).filter((el) => {
           const st = getComputedStyle(el);
           return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null;
         });
-        const bad = [];
+        const listBadOut = [];
         for (const el of containers) {
           const items = el.querySelectorAll(
             ':scope > article, :scope > .activity-row, :scope > .persona-card, :scope > .learned-row, :scope > tr, :scope > .ag-default-row, :scope > [data-list-item]'
           );
           if (items.length > maxAllowed) {
-            bad.push(`${el.id || el.className || 'list'} (${items.length} visible items > ${maxAllowed} cap)`);
+            listBadOut.push(`${el.id || el.className || 'list'} (${items.length} visible items > ${maxAllowed} cap)`);
           }
         }
-        return bad;
+        // Compact pagination bar guard: prevent global CSS from blowing pager inputs/selects up to 100% width
+        const pagers = Array.from(document.querySelectorAll('.ag-pagination')).filter((el) => el.offsetParent !== null);
+        for (const p of pagers) {
+          const pr = p.getBoundingClientRect();
+          if (pr.height > 72) {
+            listBadOut.push(`ag-pagination bloated (${Math.round(pr.height)}px > 72px)`);
+          }
+          for (const ctrl of p.querySelectorAll('input, select')) {
+            const cr = ctrl.getBoundingClientRect();
+            if (cr.width > 120) {
+              listBadOut.push(`pager control ${ctrl.className || ctrl.tagName} too wide (${Math.round(cr.width)}px > 120px)`);
+            }
+          }
+        }
+        // Consistent & uncrushed input check across every tab (catches 80px "Search a" crushed boxes!)
+        const inputBadOut = [];
+        const visibleInputs = Array.from(
+          document.querySelectorAll('input[type="text"], input[type="url"], input[type="search"], input[type="password"], textarea')
+        ).filter((el) => {
+          if (el.closest('details:not([open])')) return false;
+          if (el.classList.contains('ag-page-input')) return false;
+          const st = getComputedStyle(el);
+          return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null;
+        });
+        for (const inp of visibleInputs) {
+          const r = inp.getBoundingClientRect();
+          const ph = String(inp.getAttribute('placeholder') || '').trim();
+          if (ph.length >= 6 && r.width > 0 && r.width < 140) {
+            inputBadOut.push(`${inp.id || inp.name || 'input'} crushed (${Math.round(r.width)}px < 140px for "${ph.slice(0, 18)}")`);
+          }
+        }
+        return { listBad: listBadOut, inputBad: inputBadOut };
       }, 10);
-      for (const b of found) paginationOffenders.push(`${tabLabel}: ${b}`);
+      for (const b of listBad) paginationOffenders.push(`${tabLabel}: ${b}`);
+      for (const b of inputBad) inputOffendersAcrossTabs.push(`${tabLabel}: ${b}`);
     };
     await auditVisibleListsOnCurrentTab('initial');
     const tabButtons = page.locator(tabSelector);
@@ -634,6 +667,10 @@ export async function auditLiveApp({
             : `Unstyled/browser-default inputs detected: ${bad.join(', ')}`,
       };
     });
+    if (inputOffendersAcrossTabs.length > 0) {
+      inputStyleCheck.ok = false;
+      inputStyleCheck.detail = `${inputStyleCheck.detail} | Crushed inputs: ${inputOffendersAcrossTabs.join(' | ')}`;
+    }
 
     const paginationCheck = {
       ok: paginationOffenders.length === 0,
