@@ -126,6 +126,51 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.tabReloadPersistence) {
+    add(
+      'tab_persists_across_reload',
+      Boolean(metrics.tabReloadPersistence.ok),
+      String(metrics.tabReloadPersistence.detail || '')
+    );
+  }
+
+  if (Array.isArray(metrics.inViewportActionChecks) && metrics.inViewportActionChecks.length > 0) {
+    const offscreen = metrics.inViewportActionChecks.filter((c) => !c.inViewport);
+    add(
+      'action_targets_open_in_viewport',
+      offscreen.length === 0,
+      offscreen.length === 0
+        ? `verified=${metrics.inViewportActionChecks.length}`
+        : `opened off-screen (forced manual scroll): ${JSON.stringify(offscreen)}`
+    );
+  }
+
+  if (Array.isArray(metrics.modelSelectorChecks) && metrics.modelSelectorChecks.length > 0) {
+    const OBSOLETE_RE = /^(?:gemini-1\.|gemini-2\.|gpt-3\.5|gpt-4-0613|claude-2|claude-3-sonnet-2024|deepseek-chat$)/i;
+    const bad = [];
+    for (const sel of metrics.modelSelectorChecks) {
+      const opts = Array.isArray(sel.options) ? sel.options.filter(Boolean) : [];
+      if (opts.length < 2) bad.push({ id: sel.id, reason: `too_few_models (${opts.length})` });
+      const stale = opts.filter((o) => OBSOLETE_RE.test(String(o)));
+      if (stale.length > 0) bad.push({ id: sel.id, reason: `obsolete_models: ${stale.join(', ')}` });
+    }
+    add(
+      'live_non_obsolete_model_selectors',
+      bad.length === 0,
+      bad.length === 0
+        ? `selectors=${metrics.modelSelectorChecks.length}`
+        : JSON.stringify(bad)
+    );
+  }
+
+  if (metrics.rawTableDumpCheck) {
+    add(
+      'zero_raw_table_dumps_or_iso_timestamps',
+      Boolean(metrics.rawTableDumpCheck.ok),
+      String(metrics.rawTableDumpCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -175,6 +220,7 @@ export async function auditLiveApp({
   extraHTTPHeaders = null,
   cookies = null,
   requireVersionedAssets = false,
+  checkReloadPersistence = false,
   searchRoots = [],
   beforeSnapshot = null,
   afterSnapshot = null,
@@ -284,22 +330,54 @@ export async function auditLiveApp({
 
     // Measure tab transition responsiveness (only clicks visible navigation tabs, never destructive actions)
     let maxTabSwitchMs = null;
+    let tabReloadPersistence = null;
     const tabButtons = page.locator(tabSelector);
     const tabCount = Math.min(await tabButtons.count(), 6);
+    const visibleTabs = [];
     if (tabCount >= 2) {
       maxTabSwitchMs = 0;
       for (let i = 0; i < tabCount; i += 1) {
         const btn = tabButtons.nth(i);
         if (!(await btn.isVisible())) continue;
+        visibleTabs.push(btn);
         const t0 = performance.now();
         await btn.click({ timeout: 4000 }).catch(() => {});
         await page.waitForTimeout(30);
         const elapsed = Math.round(performance.now() - t0);
         if (elapsed > maxTabSwitchMs) maxTabSwitchMs = elapsed;
       }
+
+      if (checkReloadPersistence && visibleTabs.length >= 2) {
+        const secondTab = visibleTabs[1];
+        const expectedTab = await secondTab.getAttribute('data-tab');
+        await secondTab.click({ timeout: 4000 }).catch(() => {});
+        await page.waitForTimeout(60);
+        await page.reload({ waitUntil: 'domcontentloaded', timeout: 20_000 });
+        await page.waitForTimeout(Math.min(600, waitMs));
+        const activeAfterReload = await page.evaluate(() => {
+          const activeBtn = document.querySelector('.bottom-tab.active[data-tab], [data-tab].active');
+          return activeBtn ? activeBtn.getAttribute('data-tab') : '';
+        });
+        tabReloadPersistence = {
+          ok: Boolean(expectedTab && activeAfterReload === expectedTab),
+          detail: `expected="${expectedTab}", afterReload="${activeAfterReload}"`,
+        };
+      }
+
       // Return cleanly to first visible tab
-      await tabButtons.first().click({ timeout: 4000 }).catch(() => {});
+      await visibleTabs[0]?.click({ timeout: 4000 }).catch(() => {});
     }
+
+    const modelSelectorChecks = await page.evaluate(() => {
+      const out = [];
+      for (const sel of document.querySelectorAll('select')) {
+        const meta = `${sel.id || ''} ${sel.name || ''} ${sel.getAttribute('aria-label') || ''}`;
+        if (!/model/i.test(meta)) continue;
+        const options = Array.from(sel.options || []).map((o) => o.value).filter(Boolean);
+        out.push({ id: sel.id || sel.name || 'select', options });
+      }
+      return out;
+    });
 
     if (typeof extraChecks === 'function') {
       const checkFn = (name, ok, detail = '') => customChecks.push({ name, ok: Boolean(ok), detail });
@@ -321,6 +399,8 @@ export async function auditLiveApp({
       bottomNavRect: domMetrics.bottomNavRect,
       bottomNavTabRects: domMetrics.bottomNavTabRects,
       ...(requireVersionedAssets ? { localAssetChecks: domMetrics.localAssetChecks } : {}),
+      ...(tabReloadPersistence ? { tabReloadPersistence } : {}),
+      ...(modelSelectorChecks.length > 0 ? { modelSelectorChecks } : {}),
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,
@@ -344,6 +424,39 @@ export async function auditLiveApp({
   } finally {
     await browser.close();
   }
+}
+
+/**
+ * Layer-1 ($0) helper asserting that clicking a trigger opens its target form/drawer/modal
+ * immediately inside the current viewport WITHOUT forcing the user to scroll to hunt for it.
+ */
+export async function assertTargetOpensInViewport(page, targetSelector, { label = targetSelector } = {}) {
+  const box = await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return { exists: false };
+    const st = getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden') return { exists: true, visible: false };
+    const r = el.getBoundingClientRect();
+    return {
+      exists: true,
+      visible: true,
+      top: Math.round(r.top),
+      bottom: Math.round(r.bottom),
+      height: Math.round(r.height),
+      innerHeight: window.innerHeight,
+    };
+  }, targetSelector);
+
+  if (!box.exists || !box.visible) {
+    throw new Error(`Target "${label}" did not become visible after action.`);
+  }
+  const inViewport = box.top >= -4 && box.top < box.innerHeight * 0.72 && box.bottom > 56;
+  if (!inViewport) {
+    throw new Error(
+      `Target "${label}" opened off-screen (top=${box.top}px, bottom=${box.bottom}px, viewport=${box.innerHeight}px) — user forced to scroll!`
+    );
+  }
+  return box;
 }
 
 export async function runPersonaSuite({ appName, baseUrl, personas = [], reportDir = null, searchRoots = [] }) {

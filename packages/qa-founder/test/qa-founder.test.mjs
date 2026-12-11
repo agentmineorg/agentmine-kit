@@ -54,6 +54,10 @@ test('evaluateFounderInvariants passes healthy mobile app and catches wrapped bo
       { text: 'Table', top: 844, bottom: 902, left: 0, width: 130, height: 58 },
     ],
     localAssetChecks: [{ href: '/styles.css', hasVersionParam: false }],
+    tabReloadPersistence: { ok: false, detail: 'expected="studio", afterReload="review"' },
+    inViewportActionChecks: [{ label: 'Edit Persona', inViewport: false, top: -320 }],
+    modelSelectorChecks: [{ id: 'aiModelSelect', options: ['gemini-2.5-flash'] }],
+    rawTableDumpCheck: { ok: false, detail: 'Found raw ISO timestamp' },
     maxTabSwitchMs: 410,
     videoStages: [{ id: 'player-stage', cursor: 'pointer' }],
   });
@@ -63,6 +67,10 @@ test('evaluateFounderInvariants passes healthy mobile app and catches wrapped bo
   assert.ok(failedNames.includes('zero_horizontal_overflow'));
   assert.ok(failedNames.includes('single_row_bottom_nav_no_wrapping'));
   assert.ok(failedNames.includes('versioned_local_assets_no_cache_skew'));
+  assert.ok(failedNames.includes('tab_persists_across_reload'));
+  assert.ok(failedNames.includes('action_targets_open_in_viewport'));
+  assert.ok(failedNames.includes('live_non_obsolete_model_selectors'));
+  assert.ok(failedNames.includes('zero_raw_table_dumps_or_iso_timestamps'));
   assert.ok(failedNames.includes('instant_tab_transitions_under_250ms'));
   assert.ok(failedNames.includes('zero_firefox_android_tap_highlight_trap_on_video_stages'));
 });
