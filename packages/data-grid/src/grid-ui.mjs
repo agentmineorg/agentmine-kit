@@ -707,8 +707,49 @@ export function createDataGrid(container, config = {}) {
             return renderRow(row, { id, isSelected, selectable, toggleSelect, showCheckbox: bulkActions.length > 0 && selectable });
           }
           const card = document.createElement('div');
-          card.className = 'ag-default-row';
-          card.textContent = columns.map((c) => `${c.label || c.key}: ${row[c.key] ?? ''}`).join(' · ');
+          card.className = `ag-default-row${isSelected ? ' is-selected' : ''}`;
+
+          const topRow = document.createElement('div');
+          topRow.className = 'ag-default-head';
+          if (bulkActions.length > 0 && selectable) {
+            const chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.className = 'ag-chk';
+            chk.checked = isSelected;
+            chk.setAttribute('aria-label', 'Select row');
+            chk.addEventListener('change', () => toggleSelect(chk.checked));
+            topRow.appendChild(chk);
+          }
+
+          const primaryCol = columns.find((c) => c.type === 'text') || columns[0];
+          const titleEl = document.createElement('div');
+          titleEl.className = 'ag-default-title';
+          titleEl.textContent = primaryCol ? String(row[primaryCol.key] ?? '') : String(id);
+          topRow.appendChild(titleEl);
+          card.appendChild(topRow);
+
+          const metaRow = document.createElement('div');
+          metaRow.className = 'ag-default-meta';
+          for (const col of columns) {
+            if (col === primaryCol) continue;
+            const rawVal = row[col.key];
+            if (rawVal === null || rawVal === undefined || String(rawVal).trim() === '') continue;
+            let formatted = String(rawVal);
+            if (col.type === 'enum' && Array.isArray(col.options)) {
+              const hit = col.options.find((o) => String(typeof o === 'object' ? o.value : o) === formatted);
+              if (hit && typeof hit === 'object' && hit.label) formatted = hit.label;
+            } else if (col.type === 'date') {
+              const ms = Date.parse(formatted);
+              if (Number.isFinite(ms)) {
+                formatted = new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+              }
+            }
+            const pill = document.createElement('span');
+            pill.className = 'ag-meta-pill';
+            pill.textContent = col.type === 'number' ? `${col.label || col.key} ${formatted}` : formatted;
+            metaRow.appendChild(pill);
+          }
+          if (metaRow.childNodes.length > 0) card.appendChild(metaRow);
           return card;
         };
 
