@@ -59,6 +59,7 @@ test('evaluateFounderInvariants passes healthy mobile app and catches wrapped bo
     modelSelectorChecks: [{ id: 'aiModelSelect', options: ['gemini-2.5-flash'] }],
     rawTableDumpCheck: { ok: false, detail: 'Found raw ISO timestamp' },
     faviconCheck: { ok: false, detail: 'Missing <link rel="icon">' },
+    apiKeysCheck: { ok: false, detail: 'Missing API Keys management panel' },
     maxTabSwitchMs: 410,
     videoStages: [{ id: 'player-stage', cursor: 'pointer' }],
   });
@@ -73,6 +74,7 @@ test('evaluateFounderInvariants passes healthy mobile app and catches wrapped bo
   assert.ok(failedNames.includes('live_non_obsolete_model_selectors'));
   assert.ok(failedNames.includes('zero_raw_table_dumps_or_iso_timestamps'));
   assert.ok(failedNames.includes('valid_favicon_declared_and_loaded'));
+  assert.ok(failedNames.includes('api_keys_management_present_and_safe'));
   assert.ok(failedNames.includes('instant_tab_transitions_under_250ms'));
   assert.ok(failedNames.includes('zero_firefox_android_tap_highlight_trap_on_video_stages'));
 });

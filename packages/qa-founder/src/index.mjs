@@ -179,6 +179,14 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.apiKeysCheck) {
+    add(
+      'api_keys_management_present_and_safe',
+      Boolean(metrics.apiKeysCheck.ok),
+      String(metrics.apiKeysCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -230,6 +238,7 @@ export async function auditLiveApp({
   requireVersionedAssets = false,
   checkReloadPersistence = false,
   checkFavicon = true,
+  checkApiKeys = false,
   searchRoots = [],
   beforeSnapshot = null,
   afterSnapshot = null,
@@ -410,6 +419,22 @@ export async function auditLiveApp({
       });
     }
 
+    let apiKeysCheck = null;
+    if (checkApiKeys) {
+      apiKeysCheck = await page.evaluate(() => {
+        const panel = document.querySelector('[data-api-keys-panel], #apiKeysCard, #apiKeysList');
+        const bodyText = document.body?.textContent || '';
+        const rawSecretLeak = /\b(?:AIza[0-9A-Za-z_-]{20}|sk-[0-9A-Za-z]{20}|gsk_[0-9A-Za-z]{20})\b/.test(bodyText);
+        if (!panel) return { ok: false, detail: 'Missing API Keys management panel ([data-api-keys-panel])' };
+        if (rawSecretLeak) return { ok: false, detail: 'Raw unmasked API key leaked in DOM text!' };
+        const rows = panel.querySelectorAll('[data-key-row]').length;
+        return {
+          ok: rows >= 1,
+          detail: rows >= 1 ? `providers=${rows}, masked=true, zero_raw_leaks=true` : 'API Keys panel has 0 provider rows',
+        };
+      });
+    }
+
     if (typeof extraChecks === 'function') {
       const checkFn = (name, ok, detail = '') => customChecks.push({ name, ok: Boolean(ok), detail });
       await extraChecks({ page, context, check: checkFn, url, viewport: vp });
@@ -433,6 +458,7 @@ export async function auditLiveApp({
       ...(tabReloadPersistence ? { tabReloadPersistence } : {}),
       ...(modelSelectorChecks.length > 0 ? { modelSelectorChecks } : {}),
       ...(faviconCheck ? { faviconCheck } : {}),
+      ...(apiKeysCheck ? { apiKeysCheck } : {}),
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,
