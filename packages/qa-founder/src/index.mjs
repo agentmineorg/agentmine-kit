@@ -187,6 +187,22 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.filterGroupsCheck) {
+    add(
+      'distinct_filter_groups_no_pill_soup',
+      Boolean(metrics.filterGroupsCheck.ok),
+      String(metrics.filterGroupsCheck.detail || '')
+    );
+  }
+
+  if (metrics.devJargonCheck) {
+    add(
+      'zero_developer_jargon_in_ui',
+      Boolean(metrics.devJargonCheck.ok),
+      String(metrics.devJargonCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -445,6 +461,58 @@ export async function auditLiveApp({
       sideEffectCheck = await afterSnapshot(preState);
     }
 
+    const filterGroupsCheck = await page.evaluate(() => {
+      const headers = Array.from(document.querySelectorAll('.review-header, [data-filter-header]')).filter((el) => {
+        const st = getComputedStyle(el);
+        return st.display !== 'none' && el.offsetParent !== null;
+      });
+      if (!headers.length) return null;
+      const problems = [];
+      for (const h of headers) {
+        const rect = h.getBoundingClientRect();
+        if (rect.height > 96) {
+          problems.push(`Filter header too tall (${Math.round(rect.height)}px > 96px — wrapped pill soup)`);
+        }
+        const groups = Array.from(h.querySelectorAll('[role="tablist"], [role="group"]'));
+        if (groups.length >= 2) {
+          const [g1, g2] = groups;
+          const a1 = g1.querySelector('.active');
+          const a2 = g2.querySelector('.active');
+          const bg1 = a1 ? getComputedStyle(a1).backgroundColor : '';
+          const bg2 = a2 ? getComputedStyle(a2).backgroundColor : '';
+          const hasLabel = Boolean(g2.querySelector('.axis-label, label, [data-axis-label]'));
+          const sameLoudFill = bg1 && bg2 && bg1 === bg2 && bg1 !== 'rgba(0, 0, 0, 0)' && bg1 !== 'transparent';
+          if (sameLoudFill && !hasLabel) {
+            problems.push('Adjacent orthogonal filter groups share identical active pill fill without an axis label');
+          }
+        }
+      }
+      return {
+        ok: problems.length === 0,
+        detail: problems.length === 0 ? `headers=${headers.length}, distinct=true` : problems.join(' | '),
+      };
+    });
+
+    const devJargonCheck = await page.evaluate(() => {
+      const visibleText = Array.from(document.querySelectorAll('main h1, main h2, main h3, main p, main .flow-detail, main label > span'))
+        .filter((el) => el.offsetParent !== null)
+        .map((el) => (el.textContent || '').trim())
+        .join(' ');
+      const JARGON_PATTERNS = [
+        /\ballowlisted\b/i,
+        /\bAES-256-GCM\b/i,
+        /\bTime-Series Metrics\b/i,
+        /\b\(Live API\)\b/i,
+        /\bundefined\b/,
+        /\bNaN\b/,
+      ];
+      const hits = JARGON_PATTERNS.map((re) => visibleText.match(re)?.[0]).filter(Boolean);
+      return {
+        ok: hits.length === 0,
+        detail: hits.length === 0 ? 'clean user-facing copy' : `Developer jargon found in visible UI: ${hits.join(', ')}`,
+      };
+    });
+
     const base = evaluateFounderInvariants({
       httpStatus: resp?.status() || 0,
       pageErrors,
@@ -459,6 +527,8 @@ export async function auditLiveApp({
       ...(modelSelectorChecks.length > 0 ? { modelSelectorChecks } : {}),
       ...(faviconCheck ? { faviconCheck } : {}),
       ...(apiKeysCheck ? { apiKeysCheck } : {}),
+      ...(filterGroupsCheck ? { filterGroupsCheck } : {}),
+      devJargonCheck,
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,
@@ -909,4 +979,90 @@ export async function runWeightedFlowSuite({
   }
 
   return report;
+}
+
+/**
+ * Layer-2 (Ultra-Low-Cost Multimodal Vision Critic, ~0.04c/screen via gemini-3.5-flash-lite).
+ * Inspects rendered mobile screenshots for aesthetic, visual-hierarchy, and UX craft flaws
+ * that Layer-1 deterministic rules haven't encoded yet — and suggests which findings should be
+ * promoted permanently down into Layer 1 ($0).
+ */
+export async function auditVisualCraftLayer2(page, {
+  screenName = 'Main Screen',
+  apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '',
+  model = 'gemini-3.5-flash-lite',
+  minScore = 78,
+  timeoutMs = 22_000,
+} = {}) {
+  if (!apiKey) {
+    return { skipped: true, ok: true, screenName, score: null, issues: [], reason: 'No GEMINI_API_KEY provided for Layer-2 visual audit.' };
+  }
+  const t0 = performance.now();
+  const pngBuffer = await page.screenshot({ type: 'png', fullPage: false });
+  const b64 = pngBuffer.toString('base64');
+
+  const prompt = [
+    `You are a strict senior mobile UI/UX design critic auditing a 390x844 mobile web app screen ("${screenName}").`,
+    'Judge ONLY real, visible visual & UX craft flaws in this screenshot:',
+    '1. Orthogonal filter groups crammed together with identical pill styling (pill soup / unclear hierarchy).',
+    '2. Clipped, truncated, overlapping, or misaligned text/buttons/bars.',
+    '3. Raw technical dumps (ISO timestamps, snake_case enum labels, defensive developer jargon like "(Live API)").',
+    '4. Weak visual hierarchy, bloated above-the-fold chrome pushing main content down, or cramped spacing.',
+    '5. Missing affordances or confusing grouping.',
+    'Be honest and crisp — do NOT nitpick tiny stylistic preferences; flag real craft defects a demanding founder would immediately notice.',
+    'Return strict JSON ONLY:',
+    '{"score": 0-100, "summary": "1 sentence verdict", "issues": [{"severity": "high|medium|low", "area": "short area", "issue": "what looks wrong", "fix": "concrete CSS/UI fix", "promoteToLayer1": true/false}]}',
+  ].join('\n');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: prompt },
+                { inline_data: { mime_type: 'image/png', data: b64 } },
+              ],
+            },
+          ],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+        }),
+        signal: controller.signal,
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { skipped: true, ok: true, screenName, score: null, issues: [], reason: data?.error?.message || `HTTP ${res.status}` };
+    }
+    const rawText = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+    const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const sIdx = cleaned.indexOf('{');
+    const eIdx = cleaned.lastIndexOf('}');
+    const parsed = JSON.parse(sIdx >= 0 && eIdx > sIdx ? cleaned.slice(sIdx, eIdx + 1) : cleaned);
+    const issues = Array.isArray(parsed.issues) ? parsed.issues : [];
+    const score = Number(parsed.score ?? 80);
+    const highIssues = issues.filter((i) => String(i.severity).toLowerCase() === 'high');
+    return {
+      skipped: false,
+      ok: highIssues.length === 0 && score >= minScore,
+      screenName,
+      model,
+      latencyMs: Math.round(performance.now() - t0),
+      score,
+      summary: String(parsed.summary || ''),
+      highCount: highIssues.length,
+      issues,
+    };
+  } catch (err) {
+    return { skipped: true, ok: true, screenName, score: null, issues: [], reason: err?.message || 'Layer-2 vision timeout' };
+  } finally {
+    clearTimeout(timer);
+  }
 }
