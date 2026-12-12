@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/media-kit",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) short-form video primitives: kinetic ASS subtitle generator, smart dead-air trim planner, DP cheapest-clip duration solver, FFprobe media QA gate, and crash-resumable scene checkpoints.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

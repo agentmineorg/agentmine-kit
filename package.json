@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "AgentMine Layer-1 ($0 token) reusable foundation kit: mobile Founder QA CLI, Glass-Box autonomy core, 4-layer anti-leak Colab GPU runner, and vertical mobile video player chassis.",
+  "description": "AgentMine Layer-1 ($0 token) reusable web, edge, browser, media, and QA framework monorepo (18 composable packages powered by @agentmine/framework).",
   "workspaces": [
     "packages/*"
   ],

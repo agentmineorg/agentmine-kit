@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/browser-sdk",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) Browser Bridge SDK: canonical default-deny domain safety policy, declarative recipe validation, and unified Cloud Relay browser discovery/RPC client.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

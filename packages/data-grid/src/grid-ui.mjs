@@ -65,7 +65,20 @@ export function createDataGrid(container, config = {}) {
   const getRowId = typeof config.getRowId === 'function' ? config.getRowId : (row, idx) => String(row?.id ?? idx);
   const canSelectRow = typeof config.canSelectRow === 'function' ? config.canSelectRow : () => true;
   const renderRow = typeof config.renderRow === 'function' ? config.renderRow : null;
-  const bulkActions = Array.isArray(config.bulkActions) ? config.bulkActions : [];
+  const crud = config.crud && typeof config.crud === 'object' ? config.crud : null;
+  const editableColumns = columns.filter((c) => c.editable !== false && !['id', 'createdAt', 'updatedAt'].includes(c.key));
+  const bulkActions = Array.isArray(config.bulkActions) ? [...config.bulkActions] : [];
+  if (crud?.onBulkDelete && !bulkActions.some((a) => a._isCrudBulkDelete)) {
+    bulkActions.push({
+      _isCrudBulkDelete: true,
+      label: (n) => `Delete (${n})`,
+      danger: true,
+      confirm: true,
+      onClick: async (rows) => {
+        await crud.onBulkDelete(rows);
+      },
+    });
+  }
   const quickFilters = Array.isArray(config.quickFilters) ? config.quickFilters : [];
   const pageSizes = Array.isArray(config.pageSizes) && config.pageSizes.length > 0
     ? config.pageSizes
@@ -82,6 +95,10 @@ export function createDataGrid(container, config = {}) {
     drawerOpen: false,
     selectedIds: new Set(),
     confirmingActionIdx: null,
+    confirmingDeleteRowId: null,
+    canUndo: Boolean(crud?.canUndo),
+    bulkEditOpen: false,
+    bulkEditCol: editableColumns[0]?.key || '',
     compact: Boolean(config.compact),
     exportPrefix: config.exportPrefix || 'export',
     emptyText: config.emptyText || 'No matching items.',
@@ -93,6 +110,186 @@ export function createDataGrid(container, config = {}) {
 
   let lastResult = null;
   let searchDebounce = null;
+  let activeModalCleanup = null;
+
+  function closeModal() {
+    if (typeof activeModalCleanup === 'function') {
+      activeModalCleanup();
+      activeModalCleanup = null;
+    }
+  }
+
+  function openCrudModal(editingRow = null) {
+    if (!crud || typeof document === 'undefined') return;
+    closeModal();
+    const isEdit = Boolean(editingRow);
+    const entityLabel = crud.entityLabel || 'Record';
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'ag-modal-backdrop';
+    const modal = document.createElement('div');
+    modal.className = 'ag-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', `${isEdit ? 'Edit' : 'Add'} ${entityLabel}`);
+
+    const head = document.createElement('div');
+    head.className = 'ag-modal-head';
+    const hTitle = document.createElement('h3');
+    hTitle.className = 'ag-modal-title';
+    hTitle.textContent = `${isEdit ? 'Edit' : 'Add'} ${entityLabel}`;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'ag-btn';
+    closeBtn.textContent = 'Close';
+    closeBtn.addEventListener('click', closeModal);
+    head.append(hTitle, closeBtn);
+
+    const form = document.createElement('form');
+    form.className = 'ag-modal-form';
+
+    const fieldInputs = new Map();
+
+    // 1-tap AI Auto-Fill action when form has > 3 editable fields (zero_unassisted_long_forms invariant)
+    if (editableColumns.length > 3 || typeof crud.onAiAutofill === 'function') {
+      const assistRow = document.createElement('div');
+      assistRow.className = 'ag-inline';
+      const autofillBtn = document.createElement('button');
+      autofillBtn.type = 'button';
+      autofillBtn.className = 'ag-btn ag-btn-primary';
+      autofillBtn.setAttribute('data-ai-autofill', 'true');
+      autofillBtn.textContent = 'Auto-Fill Defaults';
+      autofillBtn.addEventListener('click', async () => {
+        autofillBtn.disabled = true;
+        try {
+          const current = collectValues();
+          const suggested = typeof crud.onAiAutofill === 'function'
+            ? await crud.onAiAutofill(current, { isEdit, editingRow })
+            : null;
+          for (const col of editableColumns) {
+            const el = fieldInputs.get(col.key);
+            if (!el) continue;
+            const nextVal = suggested && suggested[col.key] !== undefined
+              ? suggested[col.key]
+              : (col.defaultValue !== undefined ? col.defaultValue : '');
+            if (nextVal === '' && el.value) continue;
+            if (col.type === 'boolean') el.checked = Boolean(nextVal);
+            else el.value = String(nextVal ?? '');
+          }
+        } finally {
+          autofillBtn.disabled = false;
+        }
+      });
+      assistRow.appendChild(autofillBtn);
+      form.appendChild(assistRow);
+    }
+
+    for (const col of editableColumns) {
+      const wrap = document.createElement('label');
+      wrap.className = 'ag-field';
+      const lbl = document.createElement('span');
+      lbl.textContent = `${col.label || col.key}${col.required ? ' *' : ''}`;
+      wrap.appendChild(lbl);
+
+      const curVal = isEdit ? editingRow[col.key] : '';
+      let el;
+      if (col.type === 'enum' && Array.isArray(col.options)) {
+        el = document.createElement('select');
+        for (const opt of col.options) {
+          const o = document.createElement('option');
+          o.value = typeof opt === 'object' ? opt.value : opt;
+          o.textContent = typeof opt === 'object' ? opt.label : opt;
+          if (String(isEdit ? curVal : (col.defaultValue ?? '')) === String(o.value)) o.selected = true;
+          el.appendChild(o);
+        }
+      } else if (col.type === 'boolean') {
+        el = document.createElement('input');
+        el.type = 'checkbox';
+        el.className = 'ag-chk';
+        el.checked = isEdit ? Boolean(curVal) : Boolean(col.defaultValue);
+      } else if (col.multiline) {
+        el = document.createElement('textarea');
+        el.placeholder = col.placeholder || `Enter ${col.label || col.key}...`;
+        el.value = isEdit ? String(curVal ?? '') : '';
+      } else {
+        el = document.createElement('input');
+        el.type = col.type === 'number' ? 'number' : 'text';
+        el.placeholder = col.placeholder || `Enter ${col.label || col.key}...`;
+        el.value = isEdit && curVal !== undefined && curVal !== null ? String(curVal) : '';
+        if (col.required) el.required = true;
+      }
+      fieldInputs.set(col.key, el);
+      wrap.appendChild(el);
+      form.appendChild(wrap);
+    }
+
+    const errMsg = document.createElement('p');
+    errMsg.className = 'ag-modal-error';
+    errMsg.hidden = true;
+    form.appendChild(errMsg);
+
+    function collectValues() {
+      const out = {};
+      for (const col of editableColumns) {
+        const el = fieldInputs.get(col.key);
+        if (!el) continue;
+        if (col.type === 'boolean') out[col.key] = Boolean(el.checked);
+        else if (col.type === 'number') out[col.key] = el.value === '' ? (col.defaultValue ?? 0) : Number(el.value);
+        else out[col.key] = el.value.trim();
+      }
+      return out;
+    }
+
+    const foot = document.createElement('div');
+    foot.className = 'ag-modal-foot';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ag-btn';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', closeModal);
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'submit';
+    saveBtn.className = 'ag-btn ag-btn-primary';
+    saveBtn.textContent = isEdit ? 'Save Changes' : `Add ${entityLabel}`;
+    foot.append(cancelBtn, saveBtn);
+    form.appendChild(foot);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errMsg.hidden = true;
+      saveBtn.disabled = true;
+      try {
+        const values = collectValues();
+        if (isEdit && crud.onUpdate) await crud.onUpdate(editingRow, values);
+        else if (!isEdit && crud.onCreate) await crud.onCreate(values);
+        state.canUndo = Boolean(crud.onUndo);
+        closeModal();
+      } catch (err) {
+        errMsg.textContent = err?.message || 'Could not save record.';
+        errMsg.hidden = false;
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    modal.append(head, form);
+    backdrop.appendChild(modal);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeModal();
+    });
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') closeModal();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.body.appendChild(backdrop);
+
+    activeModalCleanup = () => {
+      document.removeEventListener('keydown', onKeyDown);
+      backdrop.remove();
+    };
+  }
 
   function countActivePowerControls() {
     let n = 0;
@@ -196,6 +393,33 @@ export function createDataGrid(container, config = {}) {
       render();
     });
     toolbar.appendChild(drawerBtn);
+
+    if (crud?.onCreate) {
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'ag-btn ag-btn-primary ag-add-btn';
+      addBtn.textContent = crud.addLabel || '+ Add';
+      addBtn.addEventListener('click', () => openCrudModal(null));
+      toolbar.appendChild(addBtn);
+    }
+
+    if (crud?.onUndo && state.canUndo) {
+      const undoBtn = document.createElement('button');
+      undoBtn.type = 'button';
+      undoBtn.className = 'ag-btn ag-undo-btn';
+      undoBtn.textContent = 'Undo';
+      undoBtn.title = 'Undo last single or batch change';
+      undoBtn.addEventListener('click', async () => {
+        undoBtn.disabled = true;
+        try {
+          await crud.onUndo();
+        } finally {
+          undoBtn.disabled = false;
+        }
+      });
+      toolbar.appendChild(undoBtn);
+    }
+
     root.appendChild(toolbar);
 
     // Quick Filter Pills
@@ -237,7 +461,7 @@ export function createDataGrid(container, config = {}) {
       if (filterable.length > 0) {
         const secTitle = document.createElement('div');
         secTitle.className = 'ag-drawer-title';
-        secTitle.textContent = 'Filter by Column (WHERE)';
+        secTitle.textContent = 'Filter by Column';
         drawer.appendChild(secTitle);
 
         const fGrid = document.createElement('div');
@@ -380,7 +604,7 @@ export function createDataGrid(container, config = {}) {
         sortHeader.className = 'ag-drawer-head';
         const sTitle = document.createElement('span');
         sTitle.className = 'ag-drawer-title';
-        sTitle.textContent = 'Sort Order (ORDER BY)';
+        sTitle.textContent = 'Sort Order';
         const addSortBtn = document.createElement('button');
         addSortBtn.type = 'button';
         addSortBtn.className = 'ag-btn';
@@ -464,7 +688,7 @@ export function createDataGrid(container, config = {}) {
         const grpWrap = document.createElement('label');
         grpWrap.className = 'ag-field';
         const gLbl = document.createElement('span');
-        gLbl.textContent = 'Group By (GROUP BY)';
+        gLbl.textContent = 'Group By';
         const gSel = document.createElement('select');
         const noGrp = document.createElement('option');
         noGrp.value = '';
@@ -609,7 +833,8 @@ export function createDataGrid(container, config = {}) {
 
       // --- Bulk Selection & 2-Tap Safe Action Bar ---
       bulkSlot.textContent = '';
-      if (bulkActions.length > 0 && selectableRows.length > 0) {
+      const hasBulkControls = bulkActions.length > 0 || Boolean(crud?.onBulkUpdate);
+      if (hasBulkControls && selectableRows.length > 0) {
         const bar = document.createElement('div');
         bar.className = `ag-bulk-bar${state.selectedIds.size > 0 ? ' has-selection' : ''}`;
 
@@ -641,6 +866,19 @@ export function createDataGrid(container, config = {}) {
           const actWrap = document.createElement('div');
           actWrap.className = 'ag-inline';
           const selectedRows = selectableRows.filter((row, idx) => state.selectedIds.has(getRowId(row, idx)));
+
+          if (crud?.onBulkUpdate && editableColumns.length > 0) {
+            const batchEditBtn = document.createElement('button');
+            batchEditBtn.type = 'button';
+            batchEditBtn.className = `ag-btn${state.bulkEditOpen ? ' active' : ''}`;
+            batchEditBtn.textContent = state.bulkEditOpen ? 'Close Batch Edit' : `Batch Edit (${selectedRows.length})`;
+            batchEditBtn.addEventListener('click', () => {
+              state.bulkEditOpen = !state.bulkEditOpen;
+              renderDynamicSlots();
+            });
+            actWrap.appendChild(batchEditBtn);
+          }
+
           bulkActions.forEach((action, idx) => {
             const needsConfirm = Boolean(action.confirm || action.danger);
             const isConfirming = state.confirmingActionIdx === idx;
@@ -661,6 +899,7 @@ export function createDataGrid(container, config = {}) {
                 await action.onClick(selectedRows);
                 state.selectedIds.clear();
                 state.confirmingActionIdx = null;
+                state.bulkEditOpen = false;
               } finally {
                 btn.disabled = false;
               }
@@ -680,6 +919,73 @@ export function createDataGrid(container, config = {}) {
             }
           });
           bar.appendChild(actWrap);
+
+          if (crud?.onBulkUpdate && state.bulkEditOpen && editableColumns.length > 0) {
+            const editRow = document.createElement('div');
+            editRow.className = 'ag-bulk-edit-row';
+
+            const colSel = document.createElement('select');
+            colSel.setAttribute('aria-label', 'Field to batch update');
+            for (const c of editableColumns) {
+              const o = document.createElement('option');
+              o.value = c.key;
+              o.textContent = c.label || c.key;
+              if (c.key === state.bulkEditCol) o.selected = true;
+              colSel.appendChild(o);
+            }
+            colSel.addEventListener('change', () => {
+              state.bulkEditCol = colSel.value;
+              renderDynamicSlots();
+            });
+            editRow.appendChild(colSel);
+
+            const targetCol = editableColumns.find((c) => c.key === state.bulkEditCol) || editableColumns[0];
+            let valInput;
+            if (targetCol.type === 'enum' && Array.isArray(targetCol.options)) {
+              valInput = document.createElement('select');
+              for (const opt of targetCol.options) {
+                const o = document.createElement('option');
+                o.value = typeof opt === 'object' ? opt.value : opt;
+                o.textContent = typeof opt === 'object' ? opt.label : opt;
+                valInput.appendChild(o);
+              }
+            } else if (targetCol.type === 'boolean') {
+              valInput = document.createElement('select');
+              for (const [v, t] of [['true', 'Yes'], ['false', 'No']]) {
+                const o = document.createElement('option');
+                o.value = v;
+                o.textContent = t;
+                valInput.appendChild(o);
+              }
+            } else {
+              valInput = document.createElement('input');
+              valInput.type = targetCol.type === 'number' ? 'number' : 'text';
+              valInput.placeholder = `New ${targetCol.label || targetCol.key}...`;
+            }
+            valInput.setAttribute('aria-label', 'New batch value');
+            editRow.appendChild(valInput);
+
+            const applyBtn = document.createElement('button');
+            applyBtn.type = 'button';
+            applyBtn.className = 'ag-btn ag-btn-primary';
+            applyBtn.textContent = `Apply to ${selectedRows.length}`;
+            applyBtn.addEventListener('click', async () => {
+              let val = valInput.value;
+              if (targetCol.type === 'boolean') val = val === 'true';
+              else if (targetCol.type === 'number') val = Number(val);
+              applyBtn.disabled = true;
+              try {
+                await crud.onBulkUpdate(selectedRows, { [targetCol.key]: val });
+                state.selectedIds.clear();
+                state.bulkEditOpen = false;
+                state.canUndo = Boolean(crud.onUndo);
+              } finally {
+                applyBtn.disabled = false;
+              }
+            });
+            editRow.appendChild(applyBtn);
+            bar.appendChild(editRow);
+          }
         }
         bulkSlot.appendChild(bar);
       }
@@ -704,14 +1010,21 @@ export function createDataGrid(container, config = {}) {
             renderDynamicSlots();
           };
           if (renderRow) {
-            return renderRow(row, { id, isSelected, selectable, toggleSelect, showCheckbox: bulkActions.length > 0 && selectable });
+            return renderRow(row, {
+              id,
+              isSelected,
+              selectable,
+              toggleSelect,
+              showCheckbox: hasBulkControls && selectable,
+              openEdit: () => openCrudModal(row),
+            });
           }
           const card = document.createElement('div');
           card.className = `ag-default-row${isSelected ? ' is-selected' : ''}`;
 
           const topRow = document.createElement('div');
           topRow.className = 'ag-default-head';
-          if (bulkActions.length > 0 && selectable) {
+          if (hasBulkControls && selectable) {
             const chk = document.createElement('input');
             chk.type = 'checkbox';
             chk.className = 'ag-chk';
@@ -731,7 +1044,7 @@ export function createDataGrid(container, config = {}) {
           const metaRow = document.createElement('div');
           metaRow.className = 'ag-default-meta';
           for (const col of columns) {
-            if (col === primaryCol) continue;
+            if (col === primaryCol || col.hideInMeta) continue;
             const rawVal = row[col.key];
             if (rawVal === null || rawVal === undefined || String(rawVal).trim() === '') continue;
             let formatted = String(rawVal);
@@ -750,6 +1063,65 @@ export function createDataGrid(container, config = {}) {
             metaRow.appendChild(pill);
           }
           if (metaRow.childNodes.length > 0) card.appendChild(metaRow);
+
+          // Fixed-slot 2-zone CRUD actions (Safe Edit left-aligned, Danger Delete pinned right)
+          if (crud && (crud.onUpdate || crud.onDelete)) {
+            const actionsRow = document.createElement('div');
+            actionsRow.className = 'ag-row-actions';
+            const safeZone = document.createElement('div');
+            safeZone.className = 'ag-row-actions-safe';
+            const dangerZone = document.createElement('div');
+            dangerZone.className = 'ag-row-actions-danger';
+
+            if (crud.onUpdate) {
+              const editBtn = document.createElement('button');
+              editBtn.type = 'button';
+              editBtn.className = 'ag-btn';
+              editBtn.textContent = 'Edit';
+              editBtn.addEventListener('click', () => openCrudModal(row));
+              safeZone.appendChild(editBtn);
+            }
+
+            if (crud.onDelete) {
+              const isConfirmingDel = state.confirmingDeleteRowId === id;
+              const delBtn = document.createElement('button');
+              delBtn.type = 'button';
+              delBtn.className = `ag-btn ag-btn-danger${isConfirmingDel ? ' ag-btn-confirm' : ''}`;
+              delBtn.textContent = isConfirmingDel ? 'Confirm Delete?' : 'Delete';
+              delBtn.addEventListener('click', async () => {
+                if (!isConfirmingDel) {
+                  state.confirmingDeleteRowId = id;
+                  renderDynamicSlots();
+                  return;
+                }
+                delBtn.disabled = true;
+                try {
+                  await crud.onDelete(row);
+                  state.confirmingDeleteRowId = null;
+                  state.canUndo = Boolean(crud.onUndo);
+                } finally {
+                  delBtn.disabled = false;
+                }
+              });
+              dangerZone.appendChild(delBtn);
+
+              if (isConfirmingDel) {
+                const cancelDel = document.createElement('button');
+                cancelDel.type = 'button';
+                cancelDel.className = 'ag-btn';
+                cancelDel.textContent = 'Cancel';
+                cancelDel.addEventListener('click', () => {
+                  state.confirmingDeleteRowId = null;
+                  renderDynamicSlots();
+                });
+                dangerZone.appendChild(cancelDel);
+              }
+            }
+
+            actionsRow.append(safeZone, dangerZone);
+            card.appendChild(actionsRow);
+          }
+
           return card;
         };
 
@@ -864,8 +1236,12 @@ export function createDataGrid(container, config = {}) {
       state.rows = Array.isArray(newRows) ? newRows : [];
       if (opts.serverTotal !== undefined) state.serverTotal = Number(opts.serverTotal) || 0;
       if (opts.page !== undefined) state.page = Number(opts.page) || 1;
+      if (opts.canUndo !== undefined) state.canUndo = Boolean(opts.canUndo);
       render();
     },
+    openCreateModal: () => openCrudModal(null),
+    openEditModal: (row) => openCrudModal(row),
+    closeModal,
     getState() {
       return {
         search: state.search,

@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/ai-router",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Strict 3-Layer (L1 $0 -> L2 non-autoregressive ML -> L3 LLM) execution router with L3->L1 distillation, provider health circuit breaker, live model registry, and token/cost compression ledger.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

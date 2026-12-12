@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/site-intelligence",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Declarative Layer-1 ($0) Browser Extension Site Customization, Multi-Platform ARIA/DOM Extraction, Obstacle Guard, Nuance Analyzer, and Time-Series Entity Velocity Tracker.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

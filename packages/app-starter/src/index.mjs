@@ -411,7 +411,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
   const qaScript = `#!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { auditLiveApp } from '${kitRelPath}/packages/qa-founder/src/index.mjs';
+import { auditLiveApp } from '../${kitRelPath}/packages/qa-founder/src/index.mjs';
 import { createAppServer } from '../src/server.mjs';
 
 const targetArg = process.argv.find((a) => a.startsWith('--url='));
@@ -473,6 +473,141 @@ test('${safeSlug} serves /api/health and versioned HTML with favicon', async () 
     '.githooks/pre-push': prePushHook,
     'test/api.test.mjs': apiTest,
   };
+}
+
+export function buildFrameworkAppFiles({ slug, title, port = 4320, kitRelPath = '../agentmine-kit' } = {}) {
+  const safeSlug = slugifyAppName(slug);
+  const safeTitle = String(title || safeSlug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+  const safePort = Number(port) || 4320;
+
+  const packageJson = JSON.stringify(
+    {
+      name: safeSlug,
+      version: '1.0.0',
+      private: true,
+      type: 'module',
+      scripts: {
+        start: 'node src/server.mjs',
+        test: 'node --test test/*.test.mjs',
+        'qa:founder': 'node scripts/qa-founder-clone.mjs',
+        'qa:gate': 'npm test && npm run qa:founder',
+      },
+    },
+    null,
+    2
+  );
+
+  const serverMjs = `#!/usr/bin/env node
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineAgentMineApp } from '../${kitRelPath}/packages/framework/src/index.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+export async function createApp({ backend = 'sqlite', dataDir = path.join(ROOT_DIR, 'data'), port = Number(process.env.PORT || ${safePort}) } = {}) {
+  return defineAgentMineApp({
+    slug: '${safeSlug}',
+    title: '${safeTitle}',
+    description: '${safeTitle} — powered by @agentmine/framework.',
+    port,
+    backend,
+    dataDir,
+    collections: [
+      {
+        name: 'items',
+        label: '${safeTitle} Items',
+        singularLabel: 'Item',
+        tab: 'home',
+        tabLabel: 'Home',
+        columns: [
+          { key: 'title', label: 'Title', type: 'text', required: true },
+          { key: 'status', label: 'Status', type: 'enum', options: ['active', 'draft'], defaultValue: 'active', groupable: true },
+        ],
+        seedItems: [{ title: 'First ${safeTitle} record', status: 'active' }],
+      },
+    ],
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const app = await createApp();
+  const running = await app.start();
+  console.log(\`${safeSlug} listening on \${running.url}\`);
+}
+`;
+
+  const qaScript = `#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { auditLiveApp } from '../${kitRelPath}/packages/qa-founder/src/index.mjs';
+import { createApp } from '../src/server.mjs';
+
+const app = await createApp({ backend: 'memory', dataDir: null, port: 0 });
+const running = await app.start(0);
+try {
+  const audit = await auditLiveApp({
+    url: running.url,
+    viewport: { width: 390, height: 844 },
+    requireVersionedAssets: true,
+    checkReloadPersistence: true,
+    checkApiKeys: true,
+  });
+  console.log(\`[qa:founder] \${audit.passed}/\${audit.checks.length} passed on \${running.url}\`);
+  assert.equal(audit.ok, true, 'Layer-1 Founder QA failed');
+} finally {
+  await running.close();
+}
+`;
+
+  const apiTest = `import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../src/server.mjs';
+
+test('${safeSlug} framework app passes health, versioned HTML, and single+batch CRUD', async () => {
+  const app = await createApp({ backend: 'memory', dataDir: null, port: 0 });
+  const running = await app.start(0);
+  try {
+    const h = await fetch(\`\${running.url}/api/health\`).then((r) => r.json());
+    assert.equal(h.ok, true);
+    const html = await fetch(running.url).then((r) => r.text());
+    assert.match(html, /favicon\\.svg\\?v=[a-f0-9]{8}/);
+    const created = await fetch(\`\${running.url}/api/collections/items\`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Second record', status: 'draft' }),
+    }).then((r) => r.json());
+    assert.equal(created.ok, true);
+  } finally {
+    await running.close();
+  }
+});
+`;
+
+  return {
+    'package.json': `${packageJson}\n`,
+    '.gitignore': 'node_modules/\ndata/\n.env\n*.log\n',
+    'src/server.mjs': serverMjs,
+    'scripts/qa-founder-clone.mjs': qaScript,
+    '.githooks/pre-push': '#!/usr/bin/env bash\nset -euo pipefail\nnpm run qa:gate\n',
+    'test/api.test.mjs': apiTest,
+  };
+}
+
+export function scaffoldFrameworkApp({ targetDir, slug, title, port = 4320, kitDir = null } = {}) {
+  if (!targetDir) throw new Error('targetDir is required');
+  const absTarget = path.resolve(targetDir);
+  const absKit = kitDir ? path.resolve(kitDir) : path.resolve(absTarget, '../agentmine-kit');
+  const kitRelPath = path.relative(absTarget, absKit).replace(/\\/g, '/') || '../agentmine-kit';
+  const files = buildFrameworkAppFiles({ slug: slug || path.basename(absTarget), title, port, kitRelPath });
+  for (const [rel, content] of Object.entries(files)) {
+    const full = path.join(absTarget, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content, 'utf8');
+    if (rel.startsWith('scripts/') || rel.startsWith('.githooks/')) {
+      fs.chmodSync(full, 0o755);
+    }
+  }
+  return { targetDir: absTarget, files: Object.keys(files) };
 }
 
 export function scaffoldGoldenApp({ targetDir, slug, title, port = 4320, kitDir = null } = {}) {

@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/secrets-local",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-exposure Layer-1 ($0) AES-256-GCM secret vault, host-pinning policy guard, masked BYOK key store, and log redactor.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

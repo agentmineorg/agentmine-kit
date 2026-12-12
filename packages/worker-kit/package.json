@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/worker-kit",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Cloudflare Worker & Edge Layer-1 ($0) kit: micro-router, Edge Cache SWR wrapper, KV/memory rate limiter, stateless zero-secret OAuth redirect relay, WebCrypto HKDF AES-GCM KV vault, and dual-mode D1/memory helper.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

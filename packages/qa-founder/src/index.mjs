@@ -243,6 +243,22 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.doubleEscapedHtmlCheck) {
+    add(
+      'zero_double_escaped_html_entities',
+      Boolean(metrics.doubleEscapedHtmlCheck.ok),
+      String(metrics.doubleEscapedHtmlCheck.detail || '')
+    );
+  }
+
+  if (metrics.cardPillOverflowCheck) {
+    add(
+      'zero_card_pill_overflow',
+      Boolean(metrics.cardPillOverflowCheck.ok),
+      String(metrics.cardPillOverflowCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -789,6 +805,34 @@ export async function auditLiveApp({
       };
     })();
 
+    const doubleEscapedHtmlCheck = await page.evaluate(() => {
+      const txt = String(document.body?.innerText || '');
+      const hits = txt.match(/&(?:amp|lt|gt|quot|#39|nbsp);/g) || [];
+      return {
+        ok: hits.length === 0,
+        detail: hits.length === 0 ? 'zero double-escaped HTML entities' : `double-escaped entities in visible text: ${[...new Set(hits)].join(', ')}`,
+      };
+    });
+
+    const cardPillOverflowCheck = await page.evaluate(() => {
+      const bad = [];
+      const pills = document.querySelectorAll('.ag-meta-pill, .status-pill');
+      for (const pill of pills) {
+        if (pill.offsetParent === null) continue;
+        const card = pill.closest('.ag-default-row, .series-card, .card');
+        if (!card) continue;
+        const pr = pill.getBoundingClientRect();
+        const cr = card.getBoundingClientRect();
+        if (pr.width > 0 && cr.width > 0 && pr.right > cr.right + 2) {
+          bad.push({ text: (pill.textContent || '').trim().slice(0, 40), overflowPx: Math.round(pr.right - cr.right) });
+        }
+      }
+      return {
+        ok: bad.length === 0,
+        detail: bad.length === 0 ? `checked=${pills.length}, zero pill overflows` : `pills overflowing card border: ${JSON.stringify(bad.slice(0, 4))}`,
+      };
+    });
+
     const base = evaluateFounderInvariants({
       httpStatus: resp?.status() || 0,
       pageErrors,
@@ -810,6 +854,8 @@ export async function auditLiveApp({
       paginationCheck,
       ...(scrollChromeRevealCheck ? { scrollChromeRevealCheck } : {}),
       ...(subtabsThumbZoneCheck ? { subtabsThumbZoneCheck } : {}),
+      doubleEscapedHtmlCheck,
+      cardPillOverflowCheck,
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,

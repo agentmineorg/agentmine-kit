@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/crud-store",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Portable Layer-1 ($0) single + batch CRUD store (Memory, JSON, node:sqlite, Cloudflare DO SQLite) with bounded queries, owner partitioning, undo stack, and REST router.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

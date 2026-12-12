@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scaffoldGoldenApp } from '../src/index.mjs';
+import { scaffoldFrameworkApp, scaffoldGoldenApp } from '../src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const KIT_DIR = path.resolve(__dirname, '../../..');
@@ -39,6 +39,38 @@ test('scaffoldGoldenApp generates a golden AgentMine app passing health, version
       assert.match(html, /data-api-keys-panel="true"/);
     } finally {
       await app.close();
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('scaffoldFrameworkApp generates a minimal ~35-line @agentmine/framework app passing full-stack CRUD & versioned HTML', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'am-fw-starter-'));
+  const appDir = path.join(tmpRoot, 'mini-app');
+  try {
+    const res = scaffoldFrameworkApp({
+      targetDir: appDir,
+      slug: 'mini-app',
+      title: 'Mini App',
+      port: 4398,
+      kitDir: KIT_DIR,
+    });
+    assert.ok(res.files.includes('src/server.mjs'));
+    assert.equal(res.files.length, 6);
+
+    const mod = await import(path.join(appDir, 'src/server.mjs'));
+    const app = await mod.createApp({ backend: 'memory', dataDir: null, port: 0 });
+    const running = await app.start(0);
+    try {
+      const health = await fetch(`${running.url}/api/health`).then((r) => r.json());
+      assert.equal(health.ok, true);
+      const html = await fetch(running.url).then((r) => r.text());
+      assert.match(html, /favicon\.svg\?v=[a-f0-9]{8}/);
+      const list = await fetch(`${running.url}/api/collections/items`).then((r) => r.json());
+      assert.equal(list.totalRows, 1);
+    } finally {
+      await running.close();
     }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });

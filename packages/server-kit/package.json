@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/server-kit",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) Node HTTP primitives: SSR am_ui pre-paint, SHA-256 asset cache-busting, HTTP 206 Range streaming, SSE event bus, SWR cache, rate limiter, and /llms.txt + /SKILL.md builders.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

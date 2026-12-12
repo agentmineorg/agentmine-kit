@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/ui-charts",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) adaptive SVG charts (sparklines, bar timelines, Pareto scatter plots, KPI rings) compatible with all 6 AgentMine skins and Dark/Light themes.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

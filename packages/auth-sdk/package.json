@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/auth-sdk",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) AgentMine SSO, isolated QA-bot auth, RBAC, domain policy, and closed-vocabulary connection mode SDK for Node and Edge Workers.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

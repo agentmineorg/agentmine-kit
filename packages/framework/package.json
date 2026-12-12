@@ -1,0 +1,16 @@
+{
+  "name": "@agentmine/framework",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Unified Layer-1 ($0) AgentMine Web Framework composing server-kit, auth-sdk, secrets-local, crud-store, data-grid, ui-shell, ai-router, autonomy-core, site-intelligence, and browser-sdk into a single declarative defineAgentMineApp(spec) runtime.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./client": "./src/client.mjs",
+    "./styles.css": "./src/styles.css"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}
