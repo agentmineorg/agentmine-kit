@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/content-gates",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) content quality, anti-slop buzzword detector, 6-axis emotion classifier, source-misuse & impersonation guard, spoken-script pacing evaluator, and creator taste scorer.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

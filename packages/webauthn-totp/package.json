@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/webauthn-totp",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) RFC 6238 replay-protected TOTP 2FA and WebAuthn Passkey cryptographic helpers (ES256 DER->P1363, SPKI import, RP ID & origin checks) for Node and Edge Workers.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

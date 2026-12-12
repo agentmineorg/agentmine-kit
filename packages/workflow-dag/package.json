@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/workflow-dag",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) resilient DAG pipeline runner with parallel stages, retries, crash-resumable checkpoints, FIFO resource mutex, and AbortSignal cancellation.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

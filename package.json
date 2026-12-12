@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "AgentMine Layer-1 ($0 token) reusable web, edge, browser, media, and QA framework monorepo (18 composable packages powered by @agentmine/framework).",
+  "description": "AgentMine Layer-1 ($0 token) reusable web, edge, browser, media, MCP, workflow, and QA framework monorepo (23 composable packages powered by @agentmine/framework).",
   "workspaces": [
     "packages/*"
   ],

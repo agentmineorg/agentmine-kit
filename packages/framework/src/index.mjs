@@ -28,6 +28,7 @@ import {
 import { AutonomyModeController, CausalAuditLedger } from '../../autonomy-core/src/index.mjs';
 import { createLayeredRouter, createModelRegistry } from '../../ai-router/src/index.mjs';
 import { createCrudCollection, createCrudHttpHandler } from '../../crud-store/src/index.mjs';
+import { createMcpToolkit } from '../../mcp-kit/src/index.mjs';
 import { createEncryptedKeyStore } from '../../secrets-local/src/index.mjs';
 import {
   buildLlmsTxt,
@@ -442,7 +443,81 @@ export async function defineAgentMineApp(spec = {}) {
     { method: 'POST', path: '/api/intelligence/series', summary: 'Record a new longitudinal metric snapshot' },
     { method: 'GET', path: '/api/telemetry', summary: '3-layer execution & token savings metrics' },
     { method: 'GET', path: '/api/events', summary: 'Server-Sent Events realtime updates stream' },
+    { method: 'POST', path: '/mcp', summary: 'Streamable HTTP Model Context Protocol (MCP) JSON-RPC endpoint' },
   ];
+
+  // Auto-generate zero-dep Streamable HTTP MCP server exposing every collection + Site Intel + Telemetry!
+  const mcpToolkit = createMcpToolkit({ name: slug, version: '1.0.0' });
+  for (const [colName, { spec: colSpec, store }] of collections.entries()) {
+    mcpToolkit.registerTool({
+      name: `${colName}_list`,
+      description: `Query, filter, sort, and paginate ${colSpec.label || colName}.`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          search: { type: 'string' },
+          page: { type: 'number' },
+          pageSize: { type: 'number' },
+          groupBy: { type: 'string' },
+        },
+      },
+      handler: async (args, { ownerId }) => store.list({ ownerId, ...args }),
+    });
+    mcpToolkit.registerTool({
+      name: `${colName}_create`,
+      description: `Create a new record in ${colSpec.label || colName}.`,
+      inputSchema: { type: 'object', properties: { record: { type: 'object' } }, required: ['record'] },
+      handler: async (args, { ownerId, checkPermission }) => {
+        const perm = checkPermission(CAPABILITIES.WRITE);
+        if (!perm.allowed) throw new Error(perm.reason);
+        return store.create(args.record || args, { ownerId });
+      },
+    });
+    mcpToolkit.registerTool({
+      name: `${colName}_bulk`,
+      description: `Execute batch create, update, or delete on ${colSpec.label || colName}.`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['create', 'update', 'delete'] },
+          ids: { type: 'array', items: { type: 'string' } },
+          patch: { type: 'object' },
+          items: { type: 'array', items: { type: 'object' } },
+        },
+        required: ['action'],
+      },
+      handler: async (args, { ownerId, checkPermission }) => {
+        const perm = checkPermission(CAPABILITIES.BULK_MUTATE);
+        if (!perm.allowed) throw new Error(perm.reason);
+        if (args.action === 'create') return store.bulkCreate(args.items || [], { ownerId });
+        if (args.action === 'update') return store.bulkUpdate(args.ids || [], args.patch || {}, { ownerId });
+        if (args.action === 'delete') return store.bulkDelete(args.ids || [], { ownerId });
+        throw new Error(`Unsupported bulk action "${args.action}".`);
+      },
+    });
+    mcpToolkit.registerTool({
+      name: `${colName}_undo`,
+      description: `Undo the last single or batch mutation on ${colSpec.label || colName}.`,
+      inputSchema: { type: 'object', properties: {} },
+      handler: async (_, { ownerId, checkPermission }) => {
+        const perm = checkPermission(CAPABILITIES.WRITE);
+        if (!perm.allowed) throw new Error(perm.reason);
+        return store.undo({ ownerId });
+      },
+    });
+  }
+  mcpToolkit.registerTool({
+    name: 'site_intel_extract',
+    description: 'Run Layer-1 ($0) Site Adapter extraction on a URL + sample text/snapshot.',
+    inputSchema: { type: 'object', properties: { url: { type: 'string' }, text: { type: 'string' } } },
+    handler: async (args) => extractSiteIntelligence({ nodes: [{ role: 'article', name: String(args.text || '') }] }, { url: args.url || '', registry: siteRegistry }),
+  });
+  mcpToolkit.registerTool({
+    name: 'telemetry_status',
+    description: 'Inspect 3-layer execution ratio, zero-cost share, and token savings.',
+    inputSchema: { type: 'object', properties: {} },
+    handler: async () => ({ autonomyMode: autonomyMode.mode, router: aiRouter.getMetrics() }),
+  });
 
   function createServer() {
     const server = http.createServer(async (req, res) => {
@@ -468,6 +543,8 @@ export async function defineAgentMineApp(spec = {}) {
             '@agentmine/autonomy-core',
             '@agentmine/ai-router',
             '@agentmine/site-intelligence',
+            '@agentmine/mcp-kit',
+            '@agentmine/ui-charts',
           ],
         });
       }
@@ -665,6 +742,25 @@ export async function defineAgentMineApp(spec = {}) {
           return sendJson(res, 201, { ok: true, ...rec });
         } catch (err) {
           return sendJson(res, 400, { ok: false, error: err.message });
+        }
+      }
+
+      // Streamable HTTP MCP endpoint (auto-exposes every collection + Site Intel + Telemetry)
+      if (pathname === '/mcp' && method === 'POST') {
+        try {
+          const msg = await readJson(req);
+          const reply = await mcpToolkit.handleJsonRpc(msg, { ownerId, principal, checkPermission });
+          if (reply === null) {
+            res.writeHead(204);
+            return res.end();
+          }
+          return sendJson(res, 200, reply);
+        } catch (err) {
+          return sendJson(res, err?.statusCode || 400, {
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32700, message: err?.message || 'Invalid MCP request' },
+          });
         }
       }
 

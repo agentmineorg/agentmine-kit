@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/context-guard",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) token budget, context-window occupancy, KV prompt-cache hit-rate & cold-drop analyzer, and structured handoff synthesizer.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

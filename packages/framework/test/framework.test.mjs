@@ -84,6 +84,24 @@ test('@agentmine/framework composes full-stack CRUD, bulk ops, undo, RBAC, Site 
     const tel = await fetch(`${running.url}/api/telemetry`).then((r) => r.json());
     assert.equal(tel.router.l3Calls, 0);
     assert.equal(tel.router.zeroCostRatioPct, 100);
+
+    // 6. Auto-generated Streamable HTTP MCP endpoint (/mcp)
+    const mcpList = await fetch(`${running.url}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    }).then((r) => r.json());
+    const toolNames = mcpList.result.tools.map((t) => t.name);
+    assert.ok(toolNames.includes('tasks_list'));
+    assert.ok(toolNames.includes('tasks_bulk'));
+    assert.ok(toolNames.includes('site_intel_extract'));
+
+    const mcpCall = await fetch(`${running.url}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'tasks_list', arguments: { pageSize: 5 } } }),
+    }).then((r) => r.json());
+    assert.equal(mcpCall.result.structuredContent.totalRows, 2);
   } finally {
     await running.close();
   }

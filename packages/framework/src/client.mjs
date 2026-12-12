@@ -561,8 +561,37 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
   syncRoleButtons();
   renderModeControls();
 
-  // Bootstrap application state
-  bootstrap = await api('/api/bootstrap');
+  // Bootstrap application state (gracefully renders calm 1-CTA Sign In gate if 401 SSO required)
+  try {
+    const res = await fetch('/api/bootstrap', { headers: { 'X-User-Role': currentRole } });
+    const data = await res.json().catch(() => ({ ok: false }));
+    if (res.status === 401 && data?.authRequired) {
+      currentMode = 'signed_out';
+      renderModeControls();
+      const firstCard = document.querySelector('.tab-panel.active .card');
+      if (firstCard) {
+        firstCard.textContent = '';
+        const h2 = document.createElement('h2');
+        h2.textContent = 'Sign In';
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = data.error || 'Sign in with your AgentMine Account to continue.';
+        const a = document.createElement('a');
+        a.href = data.loginUrl || 'https://auth.agentmine.org/login';
+        a.className = 'fw-btn fw-btn-primary';
+        a.style.textDecoration = 'none';
+        a.textContent = 'Sign in with AgentMine';
+        firstCard.append(h2, p, a);
+      }
+      return;
+    }
+    if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+    bootstrap = data;
+  } catch (err) {
+    showToast(err?.message || 'Could not load workspace');
+    return;
+  }
+
   for (const colSpec of bootstrap.collections || []) {
     mountCollectionGrid(colSpec, bootstrap.initialData?.[colSpec.name] || [], bootstrap.canUndo?.[colSpec.name]);
   }

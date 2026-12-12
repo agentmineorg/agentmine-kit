@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/mcp-kit",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) Model Context Protocol (MCP) JSON-RPC 2.0 server toolkit supporting both Streamable HTTP (POST /mcp) and Stdio transports for Node and Cloudflare Workers.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}
