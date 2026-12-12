@@ -598,6 +598,24 @@ export async function defineAgentMineApp(spec = {}) {
         return res.end(buf);
       }
 
+      // Non-throwing session status probe so signed-out public visits never log HTTP 401 console errors
+      if (pathname === '/api/session' && method === 'GET') {
+        const principalProbe = await authResolver.resolvePrincipal(req);
+        if (!principalProbe.ok) {
+          return sendJson(res, 200, {
+            ok: true,
+            authenticated: false,
+            loginUrl: principalProbe.loginUrl || 'https://auth.agentmine.org/login',
+            error: principalProbe.error || `Sign in with your AgentMine Account to access ${title}.`,
+          });
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          authenticated: true,
+          principal: { actor: principalProbe.actor, role: principalProbe.role, mode: principalProbe.mode },
+        });
+      }
+
       // Resolve authenticated principal for all API routes
       const principal = await authResolver.resolvePrincipal(req);
       if (!principal.ok) {

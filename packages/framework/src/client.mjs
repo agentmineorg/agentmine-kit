@@ -561,11 +561,11 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
   syncRoleButtons();
   renderModeControls();
 
-  // Bootstrap application state (gracefully renders calm 1-CTA Sign In gate if 401 SSO required)
+  // Check session cleanly (HTTP 200) before calling /api/bootstrap so signed-out public visits emit 0 console errors
   try {
-    const res = await fetch('/api/bootstrap', { headers: { 'X-User-Role': currentRole } });
-    const data = await res.json().catch(() => ({ ok: false }));
-    if (res.status === 401 && data?.authRequired) {
+    const sessRes = await fetch('/api/session', { headers: { 'X-User-Role': currentRole } });
+    const sess = await sessRes.json().catch(() => ({ ok: false }));
+    if (sess.ok && sess.authenticated === false) {
       currentMode = 'signed_out';
       renderModeControls();
       const firstCard = document.querySelector('.tab-panel.active .card');
@@ -575,9 +575,9 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
         h2.textContent = 'Sign In';
         const p = document.createElement('p');
         p.className = 'muted';
-        p.textContent = data.error || 'Sign in with your AgentMine Account to continue.';
+        p.textContent = sess.error || 'Sign in with your AgentMine Account to continue.';
         const a = document.createElement('a');
-        a.href = data.loginUrl || 'https://auth.agentmine.org/login';
+        a.href = sess.loginUrl || 'https://auth.agentmine.org/login';
         a.className = 'fw-btn fw-btn-primary';
         a.style.textDecoration = 'none';
         a.textContent = 'Sign in with AgentMine';
@@ -585,6 +585,8 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
       }
       return;
     }
+    const res = await fetch('/api/bootstrap', { headers: { 'X-User-Role': currentRole } });
+    const data = await res.json().catch(() => ({ ok: false }));
     if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
     bootstrap = data;
   } catch (err) {
