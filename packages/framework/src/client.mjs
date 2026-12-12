@@ -14,6 +14,7 @@
 import { wireUiShell, svgIcon } from '/kit/ui-shell/index.mjs';
 import { createDataGrid } from '/kit/data-grid/index.mjs';
 import { renderSparklineSvg } from '/kit/ui-charts/index.mjs';
+import { initPlaygroundAndExplorer } from '/kit/framework/playground-client.mjs';
 
 function formatShortTime(iso) {
   if (!iso) return 'Just now';
@@ -407,28 +408,39 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
           sparkWrap.innerHTML = renderSparklineSvg(metricSeries);
           card.appendChild(sparkWrap);
 
-          const meta = document.createElement('div');
-          meta.className = 'series-meta';
-          const primaryMetric = e.latestMetrics?.views !== undefined
-            ? `${formatNumber(e.latestMetrics.views)} views`
+          const kv = document.createElement('dl');
+          kv.className = 'ag-kv-grid';
+          const primaryLabel = e.latestMetrics?.views !== undefined
+            ? 'Views'
             : e.latestMetrics?.stars !== undefined
-              ? `${formatNumber(e.latestMetrics.stars)} stars`
-              : `${formatNumber(e.latestMetrics?.followers || 0)} followers`;
+              ? 'Stars'
+              : 'Followers';
+          const primaryVal = e.latestMetrics?.views !== undefined
+            ? formatNumber(e.latestMetrics.views)
+            : e.latestMetrics?.stars !== undefined
+              ? formatNumber(e.latestMetrics.stars)
+              : formatNumber(e.latestMetrics?.followers || 0);
           const deltaViews = e.lastDeltas?.views?.delta ?? e.lastDeltas?.stars?.delta ?? 0;
-          const pills = [
-            e.platform.toUpperCase(),
-            e.entityType,
-            primaryMetric,
-            deltaViews > 0 ? `+${formatNumber(deltaViews)} last interval` : `${e.snapshotCount} snapshots`,
-            e.velocity?.viewsPerHour ? `${formatNumber(e.velocity.viewsPerHour)}/hr` : null,
-          ].filter(Boolean);
-          for (const txt of pills) {
-            const p = document.createElement('span');
-            p.className = 'ag-meta-pill';
-            p.textContent = txt;
-            meta.appendChild(p);
+          const kvPairs = [
+            ['Platform', e.platform.toUpperCase(), false],
+            ['Entity Type', e.entityType, false],
+            [primaryLabel, primaryVal, true],
+            ['Last Interval', deltaViews > 0 ? `+${formatNumber(deltaViews)}` : `${e.snapshotCount} snapshots`, true],
+            ...(e.velocity?.viewsPerHour ? [['Velocity', `${formatNumber(e.velocity.viewsPerHour)} / hr`, true]] : []),
+          ];
+          for (const [kLabel, kVal, isNum] of kvPairs) {
+            const item = document.createElement('div');
+            item.className = 'ag-kv-item';
+            const dt = document.createElement('dt');
+            dt.className = 'ag-kv-label';
+            dt.textContent = kLabel;
+            const dd = document.createElement('dd');
+            dd.className = `ag-kv-value${isNum ? ' ag-kv-num' : ''}`;
+            dd.textContent = kVal;
+            item.append(dt, dd);
+            kv.appendChild(item);
           }
-          card.appendChild(meta);
+          card.appendChild(kv);
 
           const actions = document.createElement('div');
           actions.className = 'ag-row-actions';
@@ -510,6 +522,237 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
     } catch {}
   }
 
+  function renderAdminAuthCard() {
+    const host = document.getElementById('adminAuthCard');
+    if (!host || !bootstrap?.authConfig) return;
+    const cfg = bootstrap.authConfig;
+    const isSiteLocal = cfg.authProvider === 'site_local';
+    const isPublicRo = Boolean(cfg.publicReadOnly);
+    const isAdmin = ['owner', 'admin'].includes(String(bootstrap.principal?.role || currentRole).toLowerCase());
+
+    host.textContent = '';
+    const head = document.createElement('div');
+    head.className = 'fw-row';
+    const h2 = document.createElement('h2');
+    h2.textContent = 'Authentication & Access';
+    const badge = document.createElement('span');
+    badge.className = `status-pill ${isSiteLocal ? 'status-ok' : 'status-neutral'}`;
+    badge.textContent = isSiteLocal ? 'Built-in Auth' : 'Shared SSO';
+    head.append(h2, badge);
+    host.appendChild(head);
+
+    const desc = document.createElement('p');
+    desc.className = 'muted';
+    desc.textContent = isSiteLocal
+      ? 'This app manages its own self-contained user accounts and sessions with zero external subdomain dependency.'
+      : 'Delegates sign-in to shared auth.agentmine.org SSO across subdomains.';
+    host.appendChild(desc);
+
+    const kv = document.createElement('dl');
+    kv.className = 'ag-kv-grid';
+    for (const [k, v] of [
+      ['Auth Mode', isSiteLocal ? 'Built-in Site Auth' : 'Shared AgentMine SSO'],
+      ['Public Browsing', isPublicRo ? 'Read-Only Enabled' : 'Sign-In Required'],
+      ['Local Accounts', String(cfg.localUserCount || 0)],
+      ['Signed-In Role', String(bootstrap.principal?.role || currentRole)],
+    ]) {
+      const item = document.createElement('div');
+      item.className = 'ag-kv-item';
+      const dt = document.createElement('dt');
+      dt.className = 'ag-kv-label';
+      dt.textContent = k;
+      const dd = document.createElement('dd');
+      dd.className = 'ag-kv-value';
+      dd.textContent = v;
+      item.append(dt, dd);
+      kv.appendChild(item);
+    }
+    host.appendChild(kv);
+
+    if (isAdmin && bootstrap.principal?.mode !== 'public_readonly') {
+      const providerRow = document.createElement('div');
+      providerRow.className = 'seg-row';
+      const siteBtn = document.createElement('button');
+      siteBtn.type = 'button';
+      siteBtn.className = `seg-btn${isSiteLocal ? ' active' : ''}`;
+      siteBtn.textContent = 'Built-in Site Auth';
+      siteBtn.addEventListener('click', async () => {
+        const res = await api('/api/admin/auth-config', { method: 'POST', body: { authProvider: 'site_local' } });
+        bootstrap.authConfig = res;
+        renderAdminAuthCard();
+        showToast('Switched to Built-in Site Auth');
+      });
+      const ssoBtn = document.createElement('button');
+      ssoBtn.type = 'button';
+      ssoBtn.className = `seg-btn${!isSiteLocal ? ' active' : ''}`;
+      ssoBtn.textContent = 'Shared AgentMine SSO';
+      ssoBtn.addEventListener('click', async () => {
+        const res = await api('/api/admin/auth-config', { method: 'POST', body: { authProvider: 'agentmine_sso' } });
+        bootstrap.authConfig = res;
+        renderAdminAuthCard();
+        showToast('Switched to Shared SSO');
+      });
+      providerRow.append(siteBtn, ssoBtn);
+      host.appendChild(providerRow);
+
+      const pubRow = document.createElement('div');
+      pubRow.className = 'fw-row';
+      const pubBtn = document.createElement('button');
+      pubBtn.type = 'button';
+      pubBtn.className = 'fw-btn';
+      pubBtn.textContent = isPublicRo ? 'Disable Public Read-Only' : 'Enable Public Read-Only';
+      pubBtn.addEventListener('click', async () => {
+        const res = await api('/api/admin/auth-config', { method: 'POST', body: { publicReadOnly: !isPublicRo } });
+        bootstrap.authConfig = res;
+        renderAdminAuthCard();
+        showToast(`Public Read-Only: ${res.publicReadOnly ? 'On' : 'Off'}`);
+      });
+      pubRow.appendChild(pubBtn);
+      host.appendChild(pubRow);
+    }
+
+    if (isSiteLocal && bootstrap.principal?.mode === 'public_readonly') {
+      const authForm = document.createElement('div');
+      authForm.className = 'fw-stack';
+      const emailInp = document.createElement('input');
+      emailInp.className = 'fw-input';
+      emailInp.type = 'email';
+      emailInp.placeholder = 'you@example.com';
+      emailInp.setAttribute('aria-label', 'Email address');
+      const passInp = document.createElement('input');
+      passInp.className = 'fw-input';
+      passInp.type = 'password';
+      passInp.placeholder = 'Password (min 8 chars)';
+      passInp.setAttribute('aria-label', 'Password');
+      const btnRow = document.createElement('div');
+      btnRow.className = 'fw-row';
+      const signInBtn = document.createElement('button');
+      signInBtn.type = 'button';
+      signInBtn.className = 'fw-btn fw-btn-primary';
+      signInBtn.textContent = 'Sign In';
+      const regBtn = document.createElement('button');
+      regBtn.type = 'button';
+      regBtn.className = 'fw-btn';
+      regBtn.textContent = 'Create Account';
+      const doSiteAuth = async (endpoint) => {
+        try {
+          await api(endpoint, { method: 'POST', body: { email: emailInp.value, password: passInp.value } });
+          showToast('Signed in');
+          window.location.reload();
+        } catch (err) {
+          showToast(err.message);
+        }
+      };
+      signInBtn.addEventListener('click', () => doSiteAuth('/api/site-auth/login'));
+      regBtn.addEventListener('click', () => doSiteAuth('/api/site-auth/register'));
+      btnRow.append(signInBtn, regBtn);
+      authForm.append(emailInp, passInp, btnRow);
+      host.appendChild(authForm);
+    }
+  }
+
+  function renderAutonomyQueue(summary) {
+    const shortcutsBar = document.getElementById('pinnedShortcutsBar');
+    if (shortcutsBar) {
+      const pins = Array.isArray(summary?.pinnedShortcuts) ? summary.pinnedShortcuts : [];
+      shortcutsBar.textContent = '';
+      shortcutsBar.classList.toggle('hidden', pins.length === 0);
+      for (const pin of pins) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'fw-btn fw-btn-primary';
+        b.textContent = pin.label;
+        b.addEventListener('click', () => {
+          switchTab(pin.tab);
+          if (pin.sub) switchSub(pin.tab, pin.sub);
+        });
+        shortcutsBar.appendChild(b);
+      }
+    }
+
+    const host = document.getElementById('autonomyProposalsList');
+    if (!host) return;
+    host.textContent = '';
+    const items = Array.isArray(summary?.proposals) ? summary.proposals.slice(0, 6) : [];
+    if (items.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'muted';
+      empty.textContent = 'No friction or layout defects detected yet. Keep using the app or submit a report above.';
+      host.appendChild(empty);
+      return;
+    }
+
+    for (const p of items) {
+      const card = document.createElement('div');
+      card.className = 'series-card';
+
+      const head = document.createElement('div');
+      head.className = 'fw-row';
+      const t = document.createElement('strong');
+      t.textContent = p.title;
+      const st = document.createElement('span');
+      st.className = `status-pill ${p.status === 'open' ? 'status-warn' : 'status-ok'}`;
+      st.textContent = p.status.toUpperCase();
+      head.append(t, st);
+      card.appendChild(head);
+
+      const kv = document.createElement('dl');
+      kv.className = 'ag-kv-grid';
+      for (const [k, v, wide] of [
+        ['Category', p.category, false],
+        ['Occurrences', String(p.occurrences || 1), false],
+        ['Detected', formatShortTime(p.detectedAt), false],
+        ['Action', p.actionType === 'pin_shortcut' ? '1-Tap Shortcut' : 'Agent Auto-Fix', false],
+        ['Details', p.detail || 'Captured automatically', true],
+      ]) {
+        const it = document.createElement('div');
+        it.className = `ag-kv-item${wide ? ' ag-kv-wide' : ''}`;
+        const dt = document.createElement('dt');
+        dt.className = 'ag-kv-label';
+        dt.textContent = k;
+        const dd = document.createElement('dd');
+        dd.className = 'ag-kv-value';
+        dd.textContent = v;
+        it.append(dt, dd);
+        kv.appendChild(it);
+      }
+      card.appendChild(kv);
+
+      if (p.status === 'open' && bootstrap?.principal?.mode !== 'public_readonly') {
+        const act = document.createElement('div');
+        act.className = 'ag-row-actions';
+        const safe = document.createElement('div');
+        safe.className = 'ag-row-actions-safe';
+        const applyBtn = document.createElement('button');
+        applyBtn.type = 'button';
+        applyBtn.className = 'ag-btn ag-btn-primary';
+        applyBtn.textContent = p.actionType === 'pin_shortcut' ? 'Pin 1-Tap Shortcut' : 'Mark Resolved';
+        applyBtn.addEventListener('click', async () => {
+          const res = await api(`/api/autonomy/proposals/${encodeURIComponent(p.id)}/apply`, { method: 'POST', body: {} });
+          renderAutonomyQueue(res.summary);
+          showToast('Proposal applied');
+        });
+        safe.appendChild(applyBtn);
+
+        const danger = document.createElement('div');
+        danger.className = 'ag-row-actions-danger';
+        const dismissBtn = document.createElement('button');
+        dismissBtn.type = 'button';
+        dismissBtn.className = 'ag-btn';
+        dismissBtn.textContent = 'Dismiss';
+        dismissBtn.addEventListener('click', async () => {
+          const res = await api(`/api/autonomy/proposals/${encodeURIComponent(p.id)}/dismiss`, { method: 'POST' });
+          renderAutonomyQueue(res.summary);
+          showToast('Dismissed');
+        });
+        danger.appendChild(dismissBtn);
+        act.append(safe, danger);
+        card.appendChild(act);
+      }
+      host.appendChild(card);
+    }
+  }
+
   function updateSummaryKpis() {
     const host = document.getElementById('overviewKpis');
     if (!host || !bootstrap) return;
@@ -519,7 +762,17 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
     const totalLocSaved = rows.reduce((acc, r) => acc + Number(r.locSaved || 0), 0);
     const l1Count = rows.filter((r) => String(r.layer || '').startsWith('L1')).length;
     const extractedCount = rows.filter((r) => ['extracted', 'composed'].includes(String(r.status || ''))).length;
-    if (rows.length > 0 && rows.some((r) => r.locSaved !== undefined)) {
+    const pkgs = Array.isArray(bootstrap.kitPackages) ? bootstrap.kitPackages : [];
+    if (pkgs.length > 0) {
+      const totalTests = pkgs.reduce((acc, p) => acc + Number(p.testCount || 0), 0);
+      const totalExports = pkgs.reduce((acc, p) => acc + Number(p.exportCount || 0), 0);
+      host.innerHTML = `
+        <div class="kpi-tile"><span class="kpi-label">Reusable Packages</span><span class="kpi-value">${pkgs.length}</span><span class="kpi-sub">Zero-dep Layer 1 ($0)</span></div>
+        <div class="kpi-tile"><span class="kpi-label">Verified Tests</span><span class="kpi-value">${totalTests}</span><span class="kpi-sub">+ ${pkgs.length}/${pkgs.length} runnable examples</span></div>
+        <div class="kpi-tile"><span class="kpi-label">Public APIs</span><span class="kpi-value">${totalExports}</span><span class="kpi-sub">${rows.length} capabilities mapped</span></div>
+        <div class="kpi-tile"><span class="kpi-label">Boilerplate Saved</span><span class="kpi-value">${formatNumber(totalLocSaved)} LOC</span><span class="kpi-sub">Reused across apps</span></div>
+      `;
+    } else if (rows.length > 0 && rows.some((r) => r.locSaved !== undefined)) {
       host.innerHTML = `
         <div class="kpi-tile"><span class="kpi-label">Cataloged Features</span><span class="kpi-value">${rows.length}</span><span class="kpi-sub">Across 15 AgentMine repos</span></div>
         <div class="kpi-tile"><span class="kpi-label">Extracted & Composed</span><span class="kpi-value">${extractedCount}</span><span class="kpi-sub">Ready in @agentmine/kit</span></div>
@@ -565,7 +818,7 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
   try {
     const sessRes = await fetch('/api/session', { headers: { 'X-User-Role': currentRole } });
     const sess = await sessRes.json().catch(() => ({ ok: false }));
-    if (sess.ok && sess.authenticated === false) {
+    if (sess.ok && sess.authenticated === false && !sess.publicReadOnly) {
       currentMode = 'signed_out';
       renderModeControls();
       const firstCard = document.querySelector('.tab-panel.active .card');
@@ -585,6 +838,12 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
       }
       return;
     }
+    if (sess.ok && sess.authenticated === false && sess.publicReadOnly) {
+      currentMode = 'signed_out';
+      currentRole = 'viewer';
+      syncRoleButtons();
+      renderModeControls();
+    }
     const res = await fetch('/api/bootstrap', { headers: { 'X-User-Role': currentRole } });
     const data = await res.json().catch(() => ({ ok: false }));
     if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
@@ -597,8 +856,95 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
   for (const colSpec of bootstrap.collections || []) {
     mountCollectionGrid(colSpec, bootstrap.initialData?.[colSpec.name] || [], bootstrap.canUndo?.[colSpec.name]);
   }
+  if (Array.isArray(bootstrap.kitPackages) && bootstrap.kitPackages.length > 0) {
+    const explorer = initPlaygroundAndExplorer({
+      api,
+      showToast,
+      switchTab,
+      switchSub,
+      packages: bootstrap.kitPackages,
+    });
+    // Allow clicking any @agentmine/<pkg> link inside the Capabilities key-value grid to open its Docs & Code Inspector
+    document.addEventListener('click', (evt) => {
+      const btn = evt.target?.closest?.('[data-open-pkg-name], .ag-meta-pill');
+      if (!btn) return;
+      const txt = (btn.getAttribute('data-open-pkg-name') || btn.textContent || '').trim();
+      if (txt.startsWith('@agentmine/')) {
+        explorer.openPackageInspector(txt);
+      }
+    });
+  }
   updateSummaryKpis();
+  renderAdminAuthCard();
+  renderAutonomyQueue(bootstrap.autonomy || { proposals: [], pinnedShortcuts: [] });
   renderApiKeys(bootstrap.apiKeys || []);
+
+  // Passive Layer-1 ($0) Self-Observing Friction & Error Observer
+  const clickTrail = [];
+  let reportedFriction = false;
+  document.addEventListener('click', (evt) => {
+    const target = evt.target?.closest?.('button, a, [role="tab"]');
+    if (!target) return;
+    const label = (target.textContent || target.getAttribute('aria-label') || '').trim().slice(0, 32);
+    if (!label) return;
+    clickTrail.push(label);
+    if (clickTrail.length > 8) clickTrail.shift();
+    if (!reportedFriction && clickTrail.length >= 4 && target.hasAttribute('data-playground-sub')) {
+      reportedFriction = true;
+      api('/api/autonomy/signals', {
+        method: 'POST',
+        body: {
+          type: 'multi_click_friction',
+          tab: 'playground',
+          sub: target.getAttribute('data-playground-sub') || '',
+          label: `Playground ${label}`,
+          clickCount: clickTrail.length,
+          clickPath: [...clickTrail],
+          viewport: `${window.innerWidth}x${window.innerHeight}`,
+        },
+      })
+        .then((res) => renderAutonomyQueue(res.summary))
+        .catch(() => {});
+    }
+  });
+
+  window.addEventListener('error', (evt) => {
+    api('/api/autonomy/signals', {
+      method: 'POST',
+      body: {
+        type: 'runtime_error',
+        tab: window.location.hash.replace(/^#/, '') || defaultTab,
+        detail: String(evt.message || 'Uncaught client error'),
+        viewport: `${window.innerWidth}x${window.innerHeight}`,
+      },
+    }).catch(() => {});
+  });
+
+  document.getElementById('submitFrictionBtn')?.addEventListener('click', async () => {
+    const inp = document.getElementById('frictionReportInput');
+    const detail = (inp?.value || '').trim();
+    if (!detail) {
+      showToast('Describe the friction first');
+      return;
+    }
+    try {
+      const res = await api('/api/autonomy/signals', {
+        method: 'POST',
+        body: {
+          type: 'user_feedback',
+          tab: window.location.hash.replace(/^#/, '') || defaultTab,
+          detail,
+          clickPath: [...clickTrail],
+          viewport: `${window.innerWidth}x${window.innerHeight}`,
+        },
+      });
+      if (inp) inp.value = '';
+      renderAutonomyQueue(res.summary);
+      showToast('Added to Auto-Fix Queue (MCP-ready)');
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
   if (bootstrap.siteIntelligence) {
     renderSiteIntelligence(bootstrap.siteIntelligence);
   }
@@ -633,8 +979,8 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
     });
   }
 
-  // Subscribe to realtime SSE updates (non-blocking)
-  if (typeof EventSource === 'function') {
+  // Subscribe to realtime SSE updates (non-blocking, authenticated sessions only)
+  if (typeof EventSource === 'function' && bootstrap?.principal?.mode !== 'public_readonly') {
     try {
       const es = new EventSource('/api/events');
       es.addEventListener('collection_mutated', () => {

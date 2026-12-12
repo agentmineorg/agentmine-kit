@@ -35,8 +35,14 @@ Instead of repeating thousands of lines of boilerplate and dozens of LLM debuggi
 ## Quick Usage
 
 ```bash
-# Run all Layer-1 unit, integration & benchmark tests across all 23 packages
+# Run all 100+ Layer-1 unit, security, concurrency & benchmark tests across all 23 packages
 npm test
+
+# Execute and verify all 23/23 runnable package examples (examples/basic.mjs)
+npm run verify:examples
+
+# Regenerate drift-free per-package README.md docs from live exports + examples
+npm run docs:sync
 
 # Scaffold a new full-stack app in ~35 lines powered by @agentmine/framework (with REST + SSE + Auto-MCP)
 node packages/app-starter/bin/agentmine-new.mjs my-app --framework --title "My App"
@@ -44,3 +50,7 @@ node packages/app-starter/bin/agentmine-new.mjs my-app --framework --title "My A
 # Audit any deployed mobile web app live ($0 tokens)
 npm run qa:live -- --url https://your-app.example --viewport 390x844
 ```
+
+## Live Interactive Studio & Playground
+
+Browse all 23 packages with searchable API docs, copyable code examples, and a live 5-lab Layer-1 Playground (`Content`, `Charts`, `Router & DAG`, `Security & TOTP`, `MCP & App Recipes`) at **[`https://kit.agentmine.org`](https://kit.agentmine.org)**.

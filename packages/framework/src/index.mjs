@@ -14,6 +14,7 @@
  */
 
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,17 +23,23 @@ import {
   CAPABILITIES,
   DEFAULT_OWNER_ID,
   QA_OWNER_ID,
+  SITE_SESSION_COOKIE_NAME,
   authorizeAction,
+  buildSessionCookie,
   createPrincipalResolver,
+  createSiteAuthStore,
+  parseCookies,
 } from '../../auth-sdk/src/index.mjs';
-import { AutonomyModeController, CausalAuditLedger } from '../../autonomy-core/src/index.mjs';
+import { AutonomyModeController, CausalAuditLedger, createFrictionEngine } from '../../autonomy-core/src/index.mjs';
 import { createLayeredRouter, createModelRegistry } from '../../ai-router/src/index.mjs';
 import { createCrudCollection, createCrudHttpHandler } from '../../crud-store/src/index.mjs';
 import { createMcpToolkit } from '../../mcp-kit/src/index.mjs';
+import { loadKitPackageCatalog, runPlaygroundLab } from './kit-catalog.mjs';
 import { createEncryptedKeyStore } from '../../secrets-local/src/index.mjs';
 import {
   buildLlmsTxt,
   buildSkillMarkdown,
+  createRateLimiter,
   createSseEventBus,
   hashFileShort,
   readJson,
@@ -70,6 +77,7 @@ function buildAppHtml(spec) {
   const storageKey = `agentmine_${safeSlug.replace(/[^a-z0-9]/gi, '_')}_ui_v1`;
   const collections = Array.isArray(spec.collections) ? spec.collections : [];
   const intelEnabled = spec.siteIntelligence?.enabled !== false;
+  const playgroundEnabled = Boolean(spec.playground?.enabled);
 
   const primaryCollection = collections[0] || { name: 'items', label: 'Items', tab: 'home', icon: 'check', description: spec.description || 'Powered by @agentmine/framework.' };
   const primaryTabId = primaryCollection.tab || 'home';
@@ -78,6 +86,7 @@ function buildAppHtml(spec) {
 
   const navTabs = [
     { id: primaryTabId, label: primaryTabLabel, icon: primaryIcon },
+    ...(playgroundEnabled ? [{ id: 'playground', label: 'Playground', icon: 'play' }] : []),
     ...(intelEnabled ? [{ id: 'intel', label: 'Site Intel', icon: 'globe' }] : []),
     { id: 'activity', label: 'Activity', icon: 'activity' },
     { id: 'settings', label: 'Settings', icon: 'sliders' },
@@ -106,6 +115,191 @@ function buildAppHtml(spec) {
       </div>`
     )
     .join('\n');
+
+  const playgroundPanelHtml = playgroundEnabled
+    ? `
+    <section id="panel-playground" class="tab-panel has-subtabs" aria-label="Playground">
+      <div class="ui-subtab-bar" data-subtab-bar="playground">
+        <div class="ui-subtab-list" role="tablist" aria-label="Playground labs">
+          <button type="button" class="ui-subtab active" role="tab" aria-selected="true" data-playground-sub="content"><span>Content</span></button>
+          <button type="button" class="ui-subtab" role="tab" aria-selected="false" data-playground-sub="charts"><span>Charts</span></button>
+          <button type="button" class="ui-subtab" role="tab" aria-selected="false" data-playground-sub="router"><span>Router</span></button>
+          <button type="button" class="ui-subtab" role="tab" aria-selected="false" data-playground-sub="security"><span>Security</span></button>
+          <button type="button" class="ui-subtab" role="tab" aria-selected="false" data-playground-sub="mcp"><span>MCP</span></button>
+        </div>
+      </div>
+
+      <div id="playground-sub-content" class="sub-panel active">
+        <div class="card">
+          <h2>Content Quality &amp; Context Guard</h2>
+          <p class="muted">Run @agentmine/content-gates and @agentmine/context-guard live at $0 tokens.</p>
+          <div class="pg-seg-wrap">
+            <button type="button" class="seg-btn active" data-content-preset="clean">Clean Post</button>
+            <button type="button" class="seg-btn" data-content-preset="slop">AI Slop</button>
+            <button type="button" class="seg-btn" data-content-preset="short">Short Script</button>
+          </div>
+          <div class="fw-stack">
+            <select id="pgContentKind" class="fw-select" aria-label="Draft format">
+              <option value="x_post">Social Post (X / Thread)</option>
+              <option value="youtube_short">Short-Form Video Script (9:16)</option>
+            </select>
+            <input id="pgContentHook" class="fw-input" type="text" value="Why rewrite auth, SQLite CRUD, and mobile skins for every app?" aria-label="Opening hook" />
+            <textarea id="pgContentBody" class="fw-textarea" aria-label="Draft text">We extracted 23 zero-dependency Layer-1 packages with 100 passing tests so a new full-stack app ships in 55 lines of deterministic code.</textarea>
+            <div class="fw-row">
+              <button type="button" id="pgRunContentBtn" class="fw-btn fw-btn-primary">Run Content Gates</button>
+            </div>
+          </div>
+          <div id="pgContentOutput" class="fw-stack"></div>
+        </div>
+      </div>
+
+      <div id="playground-sub-charts" class="sub-panel">
+        <div class="card">
+          <h2>Adaptive SVG Charts Lab</h2>
+          <p class="muted">Test @agentmine/ui-charts live — adapts automatically across all 6 skins and Dark/Light mode.</p>
+          <div class="seg-row">
+            <button type="button" class="seg-btn active" data-chart-type="sparkline">Sparkline</button>
+            <button type="button" class="seg-btn" data-chart-type="bars">Bar Timeline</button>
+            <button type="button" class="seg-btn" data-chart-type="scatter">Pareto Scatter</button>
+            <button type="button" class="seg-btn" data-chart-type="ring">KPI Ring</button>
+          </div>
+          <div class="fw-stack">
+            <input id="pgChartValues" class="fw-input" type="text" value="14, 22, 19, 34, 48, 62, 85" aria-label="Numeric data points" />
+            <div class="fw-row">
+              <button type="button" id="pgRunChartsBtn" class="fw-btn fw-btn-primary">Render Live SVG</button>
+            </div>
+          </div>
+          <div id="pgChartsOutput" class="fw-stack"></div>
+        </div>
+      </div>
+
+      <div id="playground-sub-router" class="sub-panel">
+        <div class="card">
+          <h2>3-Layer AI Router &amp; Parallel DAG</h2>
+          <p class="muted">Simulate @agentmine/ai-router (L1/L2/L3 distillation) and execute @agentmine/workflow-dag live.</p>
+          <div class="pg-seg-wrap">
+            <button type="button" class="seg-btn active" data-router-scenario="distill">L3 to L1 Distill</button>
+            <button type="button" class="seg-btn" data-router-scenario="l2_hit">L2 Classifier Hit</button>
+            <button type="button" class="seg-btn" data-router-scenario="l2_guard">L2 Boundary Guard</button>
+          </div>
+          <div class="fw-stack">
+            <select id="pgDagConcurrency" class="fw-select" aria-label="DAG concurrency">
+              <option value="2">Parallel Concurrency: 2</option>
+              <option value="4">Parallel Concurrency: 4</option>
+              <option value="1">Sequential Concurrency: 1</option>
+            </select>
+            <div class="fw-row">
+              <button type="button" id="pgRunRouterBtn" class="fw-btn fw-btn-primary">Run Router &amp; DAG</button>
+            </div>
+          </div>
+          <div id="pgRouterOutput" class="fw-stack"></div>
+        </div>
+      </div>
+
+      <div id="playground-sub-security" class="sub-panel">
+        <div class="card">
+          <h2>TOTP 2FA, AES Vault &amp; Browser Policy</h2>
+          <p class="muted">Test @agentmine/webauthn-totp, @agentmine/secrets-local, and @agentmine/browser-sdk live.</p>
+          <div class="pg-seg-wrap">
+            <button type="button" class="seg-btn active" data-sec-preset="stripe">Test Stripe Block</button>
+            <button type="button" class="seg-btn" data-sec-preset="x">Test Allowlisted X</button>
+          </div>
+          <div class="fw-stack">
+            <input id="pgSecUrl" class="fw-input" type="text" value="https://checkout.stripe.com/pay/cs_123" aria-label="URL to evaluate" />
+            <input id="pgSecAction" class="fw-input" type="text" value="Pay Now" aria-label="Action label to evaluate" />
+            <div class="fw-row">
+              <button type="button" id="pgRunSecurityBtn" class="fw-btn fw-btn-primary">Run Security Checks</button>
+            </div>
+          </div>
+          <div id="pgSecurityOutput" class="fw-stack"></div>
+        </div>
+      </div>
+
+      <div id="playground-sub-mcp" class="sub-panel">
+        <div class="card">
+          <h2>Live MCP Endpoint &amp; App Recipes</h2>
+          <p class="muted">Invoke this app's live POST /mcp server (@agentmine/mcp-kit) and generate ~35-line apps (@agentmine/app-starter).</p>
+          <div class="pg-seg-wrap">
+            <button type="button" class="seg-btn active" data-recipe-template="crm">Lead Pipeline</button>
+            <button type="button" class="seg-btn" data-recipe-template="queue">Content Queue</button>
+            <button type="button" class="seg-btn" data-recipe-template="tracker">Signal Tracker</button>
+          </div>
+          <div class="fw-stack">
+            <select id="pgMcpToolSelect" class="fw-select" aria-label="Live MCP tool"></select>
+            <input id="pgRecipeTitle" class="fw-input" type="text" value="Lead Pipeline" aria-label="App recipe title" />
+            <div class="fw-row">
+              <button type="button" id="pgRunMcpBtn" class="fw-btn fw-btn-primary">Call MCP &amp; Generate Code</button>
+            </div>
+          </div>
+          <div id="pgMcpOutput" class="fw-stack"></div>
+        </div>
+      </div>
+    </section>`
+    : '';
+
+  const primarySectionHtml = playgroundEnabled
+    ? `
+    <section id="panel-${primaryTabId}" class="tab-panel active has-subtabs" aria-label="${primaryTabLabel}">
+      <div class="ui-subtab-bar" data-subtab-bar="${primaryTabId}">
+        <div class="ui-subtab-list" role="tablist" aria-label="Catalog sections">
+          <button type="button" class="ui-subtab active" role="tab" aria-selected="true" data-catalog-sub="packages"><span>Packages (23)</span></button>
+          <button type="button" class="ui-subtab" role="tab" aria-selected="false" data-catalog-sub="capabilities"><span>Capabilities</span></button>
+        </div>
+      </div>
+
+      <div id="catalog-sub-packages" class="sub-panel active">
+        <div id="overviewKpis" class="kpi-strip"></div>
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2>Reusable Packages (23)</h2>
+              <p class="muted">Zero-dependency Layer-1 ($0) libraries with verified code examples, unit tests, and live playground demos.</p>
+            </div>
+          </div>
+          <div id="packagesExplorerGrid"></div>
+        </div>
+      </div>
+
+      <div id="catalog-sub-capabilities" class="sub-panel">
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2>${escapeHtml(primaryCollection.label || spec.title || 'AgentMine App')}</h2>
+              <p class="muted">${escapeHtml(primaryCollection.description || spec.description || 'Powered by @agentmine/framework.')}</p>
+            </div>
+          </div>
+          <div id="grid-${escapeHtml(primaryCollection.name)}"></div>
+        </div>
+        ${extraCollectionsHtml}
+      </div>
+    </section>`
+    : `
+    <section id="panel-${primaryTabId}" class="tab-panel active" aria-label="${primaryTabLabel}">
+      <div id="overviewKpis" class="kpi-strip"></div>
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h2>${escapeHtml(primaryCollection.label || spec.title || 'AgentMine App')}</h2>
+            <p class="muted">${escapeHtml(primaryCollection.description || spec.description || 'Powered by @agentmine/framework.')}</p>
+          </div>
+        </div>
+        <div id="grid-${escapeHtml(primaryCollection.name)}"></div>
+      </div>
+      ${extraCollectionsHtml}
+    </section>`;
+
+  const inspectorModalHtml = playgroundEnabled
+    ? `
+  <div id="pkgInspectorModal" class="fw-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pkgInspectorTitle">
+    <div class="fw-modal-card">
+      <div class="fw-row">
+        <h2 id="pkgInspectorTitle">Package Inspector</h2>
+        <button type="button" id="pkgInspectorClose" class="icon-btn" aria-label="Close inspector"><span data-icon="x"></span></button>
+      </div>
+      <div id="pkgInspectorBody" class="fw-stack"></div>
+    </div>
+  </div>`
+    : '';
 
   const intelPanelHtml = intelEnabled
     ? `
@@ -243,19 +437,10 @@ function buildAppHtml(spec) {
   </aside>
 
   <main class="app-main">
-    <section id="panel-${primaryTabId}" class="tab-panel active" aria-label="${primaryTabLabel}">
-      <div id="overviewKpis" class="kpi-strip"></div>
-      <div class="card">
-        <div class="section-head">
-          <div>
-            <h2>${escapeHtml(primaryCollection.label || spec.title || 'AgentMine App')}</h2>
-            <p class="muted">${escapeHtml(primaryCollection.description || spec.description || 'Powered by @agentmine/framework.')}</p>
-          </div>
-        </div>
-        <div id="grid-${escapeHtml(primaryCollection.name)}"></div>
-      </div>
-      ${extraCollectionsHtml}
-    </section>
+    <div id="pinnedShortcutsBar" class="fw-row hidden" aria-label="Pinned shortcuts" style="margin-bottom: 10px;"></div>
+    ${primarySectionHtml}
+
+    ${playgroundPanelHtml}
 
     ${intelPanelHtml}
 
@@ -263,6 +448,7 @@ function buildAppHtml(spec) {
       <div class="ui-subtab-bar" data-subtab-bar="activity">
         <div class="ui-subtab-list" role="tablist" aria-label="Activity sections">
           <button type="button" class="ui-subtab active" role="tab" aria-selected="true" data-activity-sub="log"><span>Activity Log</span></button>
+          <button type="button" class="ui-subtab" role="tab" aria-selected="false" data-activity-sub="autonomy"><span>Autonomy</span></button>
           <button type="button" class="ui-subtab" role="tab" aria-selected="false" data-activity-sub="quality"><span>Quality</span></button>
         </div>
       </div>
@@ -273,6 +459,20 @@ function buildAppHtml(spec) {
           <h2>Activity Log</h2>
           <p class="muted">Every single and batch change is logged with causal traceability.</p>
           <div id="auditDataGrid"></div>
+        </div>
+      </div>
+
+      <div id="activity-sub-autonomy" class="sub-panel">
+        <div class="card">
+          <h2>Self-Observing Autonomy Queue</h2>
+          <p class="muted">Detects 4-click workflows, runtime errors, and layout defects automatically at $0 — and exposes every open proposal via MCP so agents can resolve friction autonomously.</p>
+          <div class="fw-stack">
+            <input id="frictionReportInput" class="fw-input" type="text" placeholder="Describe friction or a defect you noticed (auto-attaches tab, screen size, and click trail)..." aria-label="Report friction or defect" />
+            <div class="fw-row">
+              <button type="button" id="submitFrictionBtn" class="fw-btn fw-btn-primary">Report to Auto-Fix Queue</button>
+            </div>
+          </div>
+          <div id="autonomyProposalsList" class="fw-stack"></div>
         </div>
       </div>
 
@@ -299,6 +499,7 @@ function buildAppHtml(spec) {
 
       <div id="settings-sub-workspace" class="sub-panel active">
         <div id="workspaceModeCard" class="card"></div>
+        <div id="adminAuthCard" class="card"></div>
       </div>
 
       <div id="settings-sub-keys" class="sub-panel">
@@ -314,6 +515,8 @@ function buildAppHtml(spec) {
   <nav id="mobileBottomNav" class="bottom-nav ui-bottom-nav" aria-label="Mobile navigation">
     ${mobileNavHtml}
   </nav>
+
+  ${inspectorModalHtml}
 
   <div id="uiToast" class="ui-hand-toast" role="status" aria-live="polite"></div>
   <script type="module" src="/app-boot.js"></script>
@@ -339,10 +542,40 @@ export async function defineAgentMineApp(spec = {}) {
     appName: title,
     ...(spec.auth || {}),
   });
+  const siteAuthStore = createSiteAuthStore({
+    filePath: dataDir ? path.join(dataDir, 'site-auth.json') : null,
+  });
+
+  // Admin-configurable Auth Mode ('site_local' built-in auth OR 'agentmine_sso' shared SSO) + publicReadOnly
+  const authConfigPath = dataDir ? path.join(dataDir, 'auth-config.json') : null;
+  const authConfig = {
+    authProvider: spec.auth?.provider === 'agentmine_sso' ? 'agentmine_sso' : (spec.auth?.provider || 'site_local'),
+    publicReadOnly: Boolean(spec.publicReadOnly),
+  };
+  if (authConfigPath && fs.existsSync(authConfigPath)) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(authConfigPath, 'utf8'));
+      if (saved?.authProvider === 'site_local' || saved?.authProvider === 'agentmine_sso') {
+        authConfig.authProvider = saved.authProvider;
+      }
+      if (typeof saved?.publicReadOnly === 'boolean') {
+        authConfig.publicReadOnly = saved.publicReadOnly;
+      }
+    } catch {}
+  }
+  function saveAuthConfig() {
+    if (!authConfigPath) return;
+    fs.mkdirSync(path.dirname(authConfigPath), { recursive: true });
+    fs.writeFileSync(authConfigPath, JSON.stringify(authConfig, null, 2));
+  }
+
   const autonomyMode = new AutonomyModeController(spec.autonomyMode || 'autonomous');
   const auditLedger = new CausalAuditLedger({
     filePath: dataDir ? path.join(dataDir, 'audit-ledger.json') : null,
     maxEntries: 300,
+  });
+  const frictionEngine = createFrictionEngine({
+    filePath: dataDir ? path.join(dataDir, 'autonomy-friction.json') : null,
   });
   const aiRouter = createLayeredRouter(spec.aiRouter || {});
   const modelRegistry = createModelRegistry();
@@ -444,6 +677,12 @@ export async function defineAgentMineApp(spec = {}) {
     { method: 'GET', path: '/api/telemetry', summary: '3-layer execution & token savings metrics' },
     { method: 'GET', path: '/api/events', summary: 'Server-Sent Events realtime updates stream' },
     { method: 'POST', path: '/mcp', summary: 'Streamable HTTP Model Context Protocol (MCP) JSON-RPC endpoint' },
+    ...(spec.playground?.enabled
+      ? [
+          { method: 'GET', path: '/api/kit/packages', summary: 'List all 23 zero-dependency Layer-1 packages with exports, README docs, and runnable examples' },
+          { method: 'POST', path: '/api/playground/run', summary: 'Execute live Layer-1 Playground labs (content, charts, router, security, mcp)' },
+        ]
+      : []),
   ];
 
   // Auto-generate zero-dep Streamable HTTP MCP server exposing every collection + Site Intel + Telemetry!
@@ -512,12 +751,53 @@ export async function defineAgentMineApp(spec = {}) {
     inputSchema: { type: 'object', properties: { url: { type: 'string' }, text: { type: 'string' } } },
     handler: async (args) => extractSiteIntelligence({ nodes: [{ role: 'article', name: String(args.text || '') }] }, { url: args.url || '', registry: siteRegistry }),
   });
+  const playgroundEnabled = Boolean(spec.playground?.enabled);
+  const publicLimiter = createRateLimiter({ limit: 60, windowMs: 60_000 });
+  const kitPackages = playgroundEnabled ? await loadKitPackageCatalog(kitPackagesDir) : [];
+
   mcpToolkit.registerTool({
     name: 'telemetry_status',
     description: 'Inspect 3-layer execution ratio, zero-cost share, and token savings.',
     inputSchema: { type: 'object', properties: {} },
     handler: async () => ({ autonomyMode: autonomyMode.mode, router: aiRouter.getMetrics() }),
   });
+  mcpToolkit.registerTool({
+    name: 'list_autonomy_proposals',
+    description: 'List auto-detected UX friction, multi-click bottlenecks, runtime errors, and Admin defect tickets.',
+    inputSchema: { type: 'object', properties: { status: { type: 'string' } } },
+    handler: async (args) => frictionEngine.list({ status: args?.status || '' }),
+  });
+  mcpToolkit.registerTool({
+    name: 'resolve_autonomy_proposal',
+    description: 'Apply a 1-tap shortcut or mark an autonomous improvement proposal resolved with a causal link.',
+    inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, resolutionNote: { type: 'string' } } },
+    handler: async (args, { checkPermission }) => {
+      const perm = checkPermission(CAPABILITIES.WRITE);
+      if (!perm.allowed) throw new Error(perm.reason);
+      const updated = frictionEngine.applyProposal(args.id, { resolutionNote: args.resolutionNote || '' });
+      if (!updated) throw new Error(`Proposal "${args.id}" not found.`);
+      auditLedger.record({ title: `Resolved autonomy proposal: ${updated.title}`, causalLink: args.resolutionNote || updated.id, layer: 'L1' });
+      return updated;
+    },
+  });
+  if (playgroundEnabled) {
+    mcpToolkit.registerTool({
+      name: 'list_kit_packages',
+      description: 'List all 23 zero-dependency Layer-1 AgentMine Kit packages with exports, LOC, and test counts.',
+      inputSchema: { type: 'object', properties: {} },
+      handler: async () => ({
+        count: kitPackages.length,
+        items: kitPackages.map(({ id, name, category, sourceLoc, testCount, exportCount }) => ({
+          id,
+          name,
+          category,
+          sourceLoc,
+          testCount,
+          exportCount,
+        })),
+      }),
+    });
+  }
 
   function createServer() {
     const server = http.createServer(async (req, res) => {
@@ -598,28 +878,116 @@ export async function defineAgentMineApp(spec = {}) {
         return res.end(buf);
       }
 
+      // Built-in Site Auth endpoints (self-contained local accounts, zero external subdomain required)
+      if (pathname === '/api/site-auth/register' && method === 'POST') {
+        try {
+          const body = await readJson(req);
+          const { user, token } = siteAuthStore.register(body);
+          const host = String(req.headers.host || 'localhost').split(':')[0];
+          const cookie = buildSessionCookie(token, { cookieName: SITE_SESSION_COOKIE_NAME, hostname: host, rootDomain: host });
+          auditLedger.record({ title: `Registered site account: ${user.email}`, causalLink: `Role: ${user.role}`, layer: 'L1' });
+          return sendJson(res, 201, { ok: true, user }, { 'Set-Cookie': cookie });
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: err?.message || 'Registration failed.' });
+        }
+      }
+      if (pathname === '/api/site-auth/login' && method === 'POST') {
+        try {
+          const body = await readJson(req);
+          const { user, token } = siteAuthStore.login(body);
+          const host = String(req.headers.host || 'localhost').split(':')[0];
+          const cookie = buildSessionCookie(token, { cookieName: SITE_SESSION_COOKIE_NAME, hostname: host, rootDomain: host });
+          return sendJson(res, 200, { ok: true, user }, { 'Set-Cookie': cookie });
+        } catch (err) {
+          return sendJson(res, 401, { ok: false, error: err?.message || 'Invalid email or password.' });
+        }
+      }
+      if (pathname === '/api/site-auth/logout' && method === 'POST') {
+        const cookies = parseCookies(req.headers.cookie || '');
+        if (cookies[SITE_SESSION_COOKIE_NAME]) siteAuthStore.logout(cookies[SITE_SESSION_COOKIE_NAME]);
+        const host = String(req.headers.host || 'localhost').split(':')[0];
+        const clearCookie = buildSessionCookie('', { cookieName: SITE_SESSION_COOKIE_NAME, hostname: host, rootDomain: host, clear: true });
+        return sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearCookie });
+      }
+
+      async function resolveUnifiedPrincipal() {
+        const cookies = parseCookies(req.headers.cookie || '');
+        if (cookies[SITE_SESSION_COOKIE_NAME]) {
+          const siteUser = siteAuthStore.verifySession(cookies[SITE_SESSION_COOKIE_NAME]);
+          if (siteUser) {
+            return {
+              ok: true,
+              ownerId: siteUser.ownerId || DEFAULT_OWNER_ID,
+              actor: siteUser.email,
+              role: siteUser.role || 'operator',
+              user: { id: siteUser.id, email: siteUser.email, name: siteUser.name },
+              mode: 'site_local',
+            };
+          }
+        }
+        return authResolver.resolvePrincipal(req);
+      }
+
       // Non-throwing session status probe so signed-out public visits never log HTTP 401 console errors
       if (pathname === '/api/session' && method === 'GET') {
-        const principalProbe = await authResolver.resolvePrincipal(req);
+        const principalProbe = await resolveUnifiedPrincipal();
         if (!principalProbe.ok) {
           return sendJson(res, 200, {
             ok: true,
             authenticated: false,
+            authProvider: authConfig.authProvider,
+            publicReadOnly: authConfig.publicReadOnly,
+            hasLocalUsers: siteAuthStore.userCount() > 0,
             loginUrl: principalProbe.loginUrl || 'https://auth.agentmine.org/login',
-            error: principalProbe.error || `Sign in with your AgentMine Account to access ${title}.`,
+            error: principalProbe.error || `Sign in to access ${title}.`,
           });
         }
         return sendJson(res, 200, {
           ok: true,
           authenticated: true,
+          authProvider: authConfig.authProvider,
+          publicReadOnly: authConfig.publicReadOnly,
           principal: { actor: principalProbe.actor, role: principalProbe.role, mode: principalProbe.mode },
         });
       }
 
-      // Resolve authenticated principal for all API routes
-      const principal = await authResolver.resolvePrincipal(req);
-      if (!principal.ok) {
-        return sendJson(res, principal.status || 401, principal);
+      // Resolve authenticated principal (with optional safe public read-only showcase mode for open-core docs & playground)
+      const resolved = await resolveUnifiedPrincipal();
+      const isPublicReadOnlyRoute =
+        authConfig.publicReadOnly &&
+        ((method === 'GET' &&
+          (pathname === '/api/bootstrap' ||
+            pathname === '/api/kit/packages' ||
+            pathname.startsWith('/api/kit/packages/') ||
+            pathname === '/api/telemetry' ||
+            pathname === '/api/audit' ||
+            pathname === '/api/autonomy/proposals' ||
+            pathname === '/api/intelligence/overview' ||
+            pathname.startsWith('/api/collections/'))) ||
+          (method === 'POST' &&
+            (pathname === '/api/playground/run' ||
+              pathname === '/api/intelligence/extract' ||
+              pathname === '/api/autonomy/signals')));
+
+      let principal = resolved;
+      if (!resolved.ok) {
+        if (!isPublicReadOnlyRoute) {
+          return sendJson(res, resolved.status || 401, resolved);
+        }
+        const ip = String(req.headers['cf-connecting-ip'] || req.socket?.remoteAddress || 'anon');
+        const rl = publicLimiter.check(`pub:${ip}`);
+        if (!rl.allowed) {
+          return sendJson(res, 429, { ok: false, error: 'Too many requests. Please wait a moment.' });
+        }
+        principal = {
+          ok: true,
+          ownerId: DEFAULT_OWNER_ID,
+          actor: 'guest:public',
+          role: 'viewer',
+          mode: 'public_readonly',
+          authenticated: false,
+          loginUrl: resolved.loginUrl || 'https://auth.agentmine.org/login',
+        };
       }
       const ownerId = principal.ownerId || DEFAULT_OWNER_ID;
 
@@ -651,7 +1019,13 @@ export async function defineAgentMineApp(spec = {}) {
           ok: true,
           app: { slug, title, description },
           principal: { actor: principal.actor, role: principal.role, mode: principal.mode, isQaAccount: Boolean(principal.isQaAccount) },
+          authConfig: {
+            authProvider: authConfig.authProvider,
+            publicReadOnly: authConfig.publicReadOnly,
+            localUserCount: siteAuthStore.userCount(),
+          },
           autonomyMode: autonomyMode.mode,
+          autonomy: frictionEngine.list(),
           collections: collectionSpecs.map((c) => ({
             name: c.name,
             label: c.label,
@@ -667,12 +1041,35 @@ export async function defineAgentMineApp(spec = {}) {
             aiAutofillDefaults: c.aiAutofillDefaults || null,
           })),
           initialData,
-          canUndo,
-          apiKeys: keyStore.getMaskedStatus({ ownerId }),
+          canUndo: principal.mode === 'public_readonly' ? {} : canUndo,
+          apiKeys: principal.mode === 'public_readonly'
+            ? keyStore.listProviders().map((p) => ({ id: p.id, label: p.label, configured: false, source: 'none', masked: '', allowedHosts: p.hosts }))
+            : keyStore.getMaskedStatus({ ownerId }),
+          kitPackages: playgroundEnabled ? kitPackages : null,
           siteIntelligence: spec.siteIntelligence?.enabled !== false
             ? { adapters: siteRegistry.list(), series: tracker.listEntities() }
             : null,
         });
+      }
+
+      // Kit Package Docs, Examples & Live 5-Lab Playground API
+      if (playgroundEnabled && pathname === '/api/kit/packages' && method === 'GET') {
+        return sendJson(res, 200, { ok: true, count: kitPackages.length, packages: kitPackages });
+      }
+      if (playgroundEnabled && pathname.startsWith('/api/kit/packages/') && method === 'GET') {
+        const pkgId = decodeURIComponent(pathname.slice('/api/kit/packages/'.length)).toLowerCase();
+        const found = kitPackages.find((p) => p.id === pkgId || p.name.toLowerCase() === pkgId);
+        return sendJson(res, found ? 200 : 404, found ? { ok: true, package: found } : { ok: false, error: 'Package not found.' });
+      }
+      if (playgroundEnabled && pathname === '/api/playground/run' && method === 'POST') {
+        try {
+          const body = await readJson(req);
+          const result = await runPlaygroundLab(String(body.lab || 'content'), body, { mcpToolkit });
+          await aiRouter.execute({ taskName: `playground:${body.lab || 'content'}`, l1Fn: () => ({ handled: true, result: true }) });
+          return sendJson(res, result.ok ? 200 : 400, result);
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: err?.message || 'Playground execution failed.' });
+        }
       }
 
       // CRUD Collections
@@ -716,6 +1113,77 @@ export async function defineAgentMineApp(spec = {}) {
         const pageSize = Math.max(1, Math.min(100, Number(url.searchParams.get('pageSize') || 50)));
         const query = url.searchParams.get('q') || '';
         return sendJson(res, 200, { ok: true, ...auditLedger.list({ page, pageSize, query }) });
+      }
+
+      // Admin Auth Configuration (Built-in Site Auth vs Shared AgentMine SSO + Public Read-Only)
+      if (pathname === '/api/admin/auth-config' && method === 'GET') {
+        return sendJson(res, 200, {
+          ok: true,
+          authProvider: authConfig.authProvider,
+          publicReadOnly: authConfig.publicReadOnly,
+          localUserCount: siteAuthStore.userCount(),
+        });
+      }
+      if (pathname === '/api/admin/auth-config' && method === 'POST') {
+        const perm = checkPermission(CAPABILITIES.MANAGE_POLICIES);
+        if (!perm.allowed) return sendJson(res, 403, { ok: false, error: perm.reason });
+        try {
+          const body = await readJson(req);
+          if (body.authProvider === 'site_local' || body.authProvider === 'agentmine_sso') {
+            authConfig.authProvider = body.authProvider;
+          }
+          if (typeof body.publicReadOnly === 'boolean') {
+            authConfig.publicReadOnly = body.publicReadOnly;
+          }
+          saveAuthConfig();
+          auditLedger.record({
+            title: `Updated Auth Mode: ${authConfig.authProvider === 'site_local' ? 'Built-in Site Auth' : 'Shared AgentMine SSO'}`,
+            causalLink: `Public read-only: ${authConfig.publicReadOnly ? 'On' : 'Off'}`,
+            layer: 'L1',
+          });
+          return sendJson(res, 200, { ok: true, ...authConfig, localUserCount: siteAuthStore.userCount() });
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: err?.message || 'Invalid auth settings.' });
+        }
+      }
+
+      // Self-Observing Friction Telemetry & Autonomous Improvement Queue
+      if (pathname === '/api/autonomy/proposals' && method === 'GET') {
+        return sendJson(res, 200, { ok: true, ...frictionEngine.list() });
+      }
+      if (pathname === '/api/autonomy/signals' && method === 'POST') {
+        try {
+          const body = await readJson(req);
+          const out = frictionEngine.recordSignal({ ...body, actor: principal.actor });
+          if (out.proposal) {
+            auditLedger.record({
+              title: `Autonomy detected: ${out.proposal.title}`,
+              causalLink: `${out.proposal.category} (${out.proposal.id})`,
+              layer: 'L1',
+            });
+          }
+          return sendJson(res, 201, { ok: true, ...out, summary: frictionEngine.list() });
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: err?.message || 'Could not record signal.' });
+        }
+      }
+      if (pathname.startsWith('/api/autonomy/proposals/') && pathname.endsWith('/apply') && method === 'POST') {
+        const perm = checkPermission(CAPABILITIES.WRITE);
+        if (!perm.allowed) return sendJson(res, 403, { ok: false, error: perm.reason });
+        const id = decodeURIComponent(pathname.slice('/api/autonomy/proposals/'.length, -'/apply'.length));
+        const body = await readJson(req).catch(() => ({}));
+        const updated = frictionEngine.applyProposal(id, { resolutionNote: body?.resolutionNote || '' });
+        if (!updated) return sendJson(res, 404, { ok: false, error: 'Proposal not found.' });
+        auditLedger.record({ title: `Applied autonomy proposal: ${updated.title}`, causalLink: updated.id, layer: 'L1' });
+        return sendJson(res, 200, { ok: true, proposal: updated, summary: frictionEngine.list() });
+      }
+      if (pathname.startsWith('/api/autonomy/proposals/') && pathname.endsWith('/dismiss') && method === 'POST') {
+        const perm = checkPermission(CAPABILITIES.WRITE);
+        if (!perm.allowed) return sendJson(res, 403, { ok: false, error: perm.reason });
+        const id = decodeURIComponent(pathname.slice('/api/autonomy/proposals/'.length, -'/dismiss'.length));
+        const updated = frictionEngine.dismissProposal(id);
+        if (!updated) return sendJson(res, 404, { ok: false, error: 'Proposal not found.' });
+        return sendJson(res, 200, { ok: true, proposal: updated, summary: frictionEngine.list() });
       }
 
       // Site Intelligence & Time-Series API

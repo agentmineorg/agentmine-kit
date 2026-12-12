@@ -124,6 +124,8 @@ export const CLOSED_VOCABULARY = Object.freeze({
   yourWorkspaces: 'Your Workspaces',
 });
 
+export { createSiteAuthStore, SITE_SESSION_COOKIE_NAME } from './site-auth.mjs';
+
 export const CONNECTION_MODES = Object.freeze({
   SIGNED_OUT: 'signed_out',
   CLOUD: 'cloud',
@@ -203,8 +205,8 @@ export function isTrustedOrigin(origin, { allowedDomains = ['agentmine.org'], al
 
 export function sanitizeRedirectUrl(raw, fallback = '/', opts = {}) {
   const val = String(raw || '').trim();
-  if (!val) return fallback;
-  if (val.startsWith('/') && !val.startsWith('//')) return val;
+  if (!val || /[\r\n\t\0]/.test(val)) return fallback;
+  if (val.startsWith('/') && !val.startsWith('//') && !val.startsWith('/\\')) return val;
   try {
     const u = new URL(val);
     if (isTrustedOrigin(u.origin, { ...opts, allowExtensions: false })) return u.toString();
@@ -323,7 +325,28 @@ export function createPrincipalResolver({
   appName = 'AgentMine',
 } = {}) {
   const sessionCache = new Map();
+  const MAX_SESSION_CACHE = 500;
   const cleanAuthOrigin = String(authOrigin || DEFAULT_AUTH_ORIGIN).replace(/\/+$/, '');
+
+  const ROLE_RANK = {
+    viewer: 1,
+    analyst: 2,
+    drafter: 3,
+    operator: 4,
+    publisher: 4,
+    risk_manager: 5,
+    admin: 6,
+    owner: 7,
+  };
+
+  function resolveEffectiveRole(baseRole, requestedRoleHeader) {
+    const base = Object.prototype.hasOwnProperty.call(ROLE_CAPABILITIES, baseRole) ? baseRole : ROLES.VIEWER;
+    if (!requestedRoleHeader || !Object.prototype.hasOwnProperty.call(ROLE_CAPABILITIES, requestedRoleHeader)) {
+      return base;
+    }
+    // Security invariant: X-User-Role may ONLY downscope (e.g. Owner/Admin previewing Viewer), NEVER escalate!
+    return (ROLE_RANK[requestedRoleHeader] || 0) <= (ROLE_RANK[base] || 0) ? requestedRoleHeader : base;
+  }
 
   async function verifySsoSession(rawToken) {
     const token = String(rawToken || '').trim();
@@ -342,6 +365,10 @@ export function createPrincipalResolver({
       if (!res.ok) return null;
       const data = await res.json().catch(() => null);
       if (!data?.authenticated || !data?.user?.id) return null;
+      if (sessionCache.size >= MAX_SESSION_CACHE) {
+        const oldestKey = sessionCache.keys().next().value;
+        if (oldestKey) sessionCache.delete(oldestKey);
+      }
       sessionCache.set(key, { user: data.user, expiresAt: Date.now() + sessionCacheTtlMs });
       return data.user;
     } catch {
@@ -361,7 +388,7 @@ export function createPrincipalResolver({
       ok: true,
       ownerId: qaOwnerId,
       actor: 'qa:founder-bot',
-      role: ROLES.ADMIN,
+      role: resolveEffectiveRole(ROLES.ADMIN, roleHeader),
       mode: 'qa_account',
       isQaAccount: true,
     });
@@ -378,7 +405,7 @@ export function createPrincipalResolver({
           ok: true,
           ownerId: defaultOwnerId,
           actor: 'agent:bearer',
-          role: roleHeader && ROLE_CAPABILITIES[roleHeader] ? roleHeader : ROLES.ADMIN,
+          role: resolveEffectiveRole(ROLES.ADMIN, roleHeader),
           mode: 'agent_token',
         };
       }
@@ -389,7 +416,7 @@ export function createPrincipalResolver({
             ok: true,
             ownerId: user.ownerId || defaultOwnerId,
             actor: user.email || user.id,
-            role: roleHeader && ROLE_CAPABILITIES[roleHeader] ? roleHeader : (user.role || ROLES.OWNER),
+            role: resolveEffectiveRole(user.role || ROLES.OWNER, roleHeader),
             user: { id: user.id, email: user.email || '', name: user.name || '' },
             sessionToken: raw,
             mode: 'agentmine_sso',
@@ -412,7 +439,7 @@ export function createPrincipalResolver({
           ok: true,
           ownerId: user.ownerId || defaultOwnerId,
           actor: user.email || user.id,
-          role: roleHeader && ROLE_CAPABILITIES[roleHeader] ? roleHeader : (user.role || ROLES.OWNER),
+          role: resolveEffectiveRole(user.role || ROLES.OWNER, roleHeader),
           user: { id: user.id, email: user.email || '', name: user.name || '' },
           sessionToken: cookies[SESSION_COOKIE_NAME],
           mode: 'agentmine_sso',
@@ -427,7 +454,7 @@ export function createPrincipalResolver({
         ok: true,
         ownerId: defaultOwnerId,
         actor: 'founder:local',
-        role: roleHeader && ROLE_CAPABILITIES[roleHeader] ? roleHeader : ROLES.OWNER,
+        role: resolveEffectiveRole(ROLES.OWNER, roleHeader),
         mode: 'local_owner',
       };
     }

@@ -12,6 +12,23 @@
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+function bytesToBase64(arr) {
+  const bytes = arr instanceof Uint8Array ? arr : new Uint8Array(arr || []);
+  const CHUNK = 0x8000;
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(String(b64 || ''));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 export function jsonResponse(data, { status = 200, headers = {}, cacheControl = 'no-store' } = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -40,26 +57,43 @@ export async function readRequestJson(request, maxBytes = 1024 * 1024) {
   }
 }
 
+function escapeRegexLiteral(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
- * Tiny zero-dep Edge URL Router supporting :param path segments.
+ * Tiny zero-dep Edge URL Router supporting :param path segments, regex-safe static literals,
+ * automatic JSON error formatting for thrown errors, and CORS header merging.
  */
 export function createEdgeRouter({ corsHeaders = null } = {}) {
   const routes = [];
 
   function add(method, pattern, handler) {
+    const clean = String(pattern || '/').replace(/\/+$/, '') || '/';
     const keys = [];
-    const regexStr = pattern
-      .replace(/\/+$/, '')
-      .replace(/:([a-zA-Z0-9_]+)/g, (_, key) => {
-        keys.push(key);
+    const parts = clean.split('/').map((seg) => {
+      if (seg.startsWith(':') && seg.length > 1) {
+        keys.push(seg.slice(1));
         return '([^/]+)';
-      });
+      }
+      return escapeRegexLiteral(seg);
+    });
+    const regexStr = parts.join('/') || '/';
     routes.push({
       method: method.toUpperCase(),
-      regex: new RegExp(`^${regexStr || '/'}$`),
+      regex: new RegExp(`^${regexStr}$`),
       keys,
       handler,
     });
+  }
+
+  function applyExtraHeaders(resp, extraHeaders) {
+    if (!resp || !extraHeaders || Object.keys(extraHeaders).length === 0) return resp;
+    const merged = new Headers(resp.headers);
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      if (!merged.has(k)) merged.set(k, v);
+    }
+    return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers: merged });
   }
 
   return {
@@ -68,6 +102,7 @@ export function createEdgeRouter({ corsHeaders = null } = {}) {
     put: (p, h) => add('PUT', p, h),
     patch: (p, h) => add('PATCH', p, h),
     delete: (p, h) => add('DELETE', p, h),
+    all: (p, h) => add('ALL', p, h),
     async handle(request, env = {}, ctx = {}) {
       const extraHeaders = typeof corsHeaders === 'function' ? corsHeaders(request) : (corsHeaders || {});
       if (request.method === 'OPTIONS') {
@@ -82,18 +117,23 @@ export function createEdgeRouter({ corsHeaders = null } = {}) {
         const m = r.regex.exec(pathname);
         if (!m) continue;
         const params = {};
-        r.keys.forEach((k, i) => {
-          params[k] = decodeURIComponent(m[i + 1] || '');
-        });
-        const resp = await r.handler({ request, env, ctx, url, params });
-        if (resp && Object.keys(extraHeaders).length > 0) {
-          const merged = new Headers(resp.headers);
-          for (const [k, v] of Object.entries(extraHeaders)) {
-            if (!merged.has(k)) merged.set(k, v);
-          }
-          return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers: merged });
+        try {
+          r.keys.forEach((k, i) => {
+            params[k] = decodeURIComponent(m[i + 1] || '');
+          });
+        } catch {
+          return jsonResponse({ ok: false, error: 'Malformed percent-encoding in route parameter.' }, { status: 400, headers: extraHeaders });
         }
-        return resp;
+        try {
+          const resp = await r.handler({ request, env, ctx, url, params });
+          return applyExtraHeaders(resp, extraHeaders);
+        } catch (err) {
+          const status = Number(err?.statusCode) >= 400 && Number(err?.statusCode) < 600 ? Number(err.statusCode) : 500;
+          return jsonResponse(
+            { ok: false, error: err?.message || 'Internal edge error.', code: err?.code || 'EDGE_ERROR' },
+            { status, headers: extraHeaders }
+          );
+        }
       }
       return jsonResponse({ ok: false, error: 'Route not found.' }, { status: 404, headers: extraHeaders });
     },
@@ -129,25 +169,35 @@ export async function withEdgeCache(request, ctx, { ttlSec = 120, swrSec = 600, 
 }
 
 /**
- * KV-backed (or in-memory fallback) fixed-window rate limiter for Cloudflare Workers.
- * Extracted from agentmine-models/src/catalog-store.js.
+ * KV-backed (or bounded in-memory fallback) fixed-window rate limiter for Cloudflare Workers.
+ * Automatically prunes stale buckets in memory to prevent unbounded growth.
  */
-export function createEdgeRateLimiter({ kv = null, limit = 60, windowSec = 3600 } = {}) {
-  const mem = new Map();
+export function createEdgeRateLimiter({ kv = null, limit = 60, windowSec = 3600, maxMemoryKeys = 5000 } = {}) {
+  const mem = new Map(); // key -> { count, bucket }
+
+  function pruneOldBuckets(currentBucket) {
+    if (mem.size <= maxMemoryKeys) return;
+    for (const [k, v] of mem.entries()) {
+      if (v.bucket < currentBucket) mem.delete(k);
+      if (mem.size <= Math.floor(maxMemoryKeys * 0.75)) break;
+    }
+  }
 
   return {
     async check(identifier, nowMs = Date.now()) {
-      const bucket = Math.floor(nowMs / (windowSec * 1000));
+      const safeWindow = Math.max(1, Number(windowSec) || 60);
+      const bucket = Math.floor(nowMs / (safeWindow * 1000));
       const key = `rl:${identifier}:${bucket}`;
       if (kv && typeof kv.get === 'function' && typeof kv.put === 'function') {
         const cur = Number((await kv.get(key)) || 0);
         if (cur >= limit) return { allowed: false, remaining: 0, count: cur };
-        await kv.put(key, String(cur + 1), { expirationTtl: windowSec + 60 });
+        await kv.put(key, String(cur + 1), { expirationTtl: safeWindow + 60 });
         return { allowed: true, remaining: Math.max(0, limit - cur - 1), count: cur + 1 };
       }
-      const cur = Number(mem.get(key) || 0);
+      pruneOldBuckets(bucket);
+      const cur = Number(mem.get(key)?.count || 0);
       if (cur >= limit) return { allowed: false, remaining: 0, count: cur };
-      mem.set(key, cur + 1);
+      mem.set(key, { count: cur + 1, bucket });
       return { allowed: true, remaining: Math.max(0, limit - cur - 1), count: cur + 1 };
     },
   };
@@ -159,18 +209,14 @@ export function createEdgeRateLimiter({ kv = null, limit = 60, windowSec = 3600 
  * Enforces strict open-redirect protection: target callback MUST match `/api/oauth/callback/<platform>`.
  */
 function b64UrlEncodeStr(str) {
-  const bytes = enc.encode(str);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  return bytesToBase64(enc.encode(str)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
 function b64UrlDecodeStr(b64) {
-  const padded = String(b64).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(b64).length + 3) % 4);
-  const bin = atob(padded);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  return dec.decode(bytes);
+  const clean = String(b64 || '').replace(/=+$/g, '');
+  const padLen = (4 - (clean.length % 4)) % 4;
+  const padded = clean.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat(padLen);
+  return dec.decode(base64ToBytes(padded));
 }
 
 export function encodeOAuthRelayState({ targetCallback, innerState = '' }) {
@@ -202,6 +248,9 @@ export function resolveOAuthRelayRedirect(platform, searchParams) {
   if (targetUrl.protocol !== 'http:' && targetUrl.protocol !== 'https:') {
     return { ok: false, status: 400, error: 'Unsupported callback protocol.' };
   }
+  if (targetUrl.username || targetUrl.password) {
+    return { ok: false, status: 400, error: 'Callback URL must not embed credentials.' };
+  }
   const expectedPath = `/api/oauth/callback/${cleanPlatform}`;
   if (targetUrl.pathname !== expectedPath) {
     return { ok: false, status: 400, error: `Open-redirect blocked: callback path must equal "${expectedPath}".` };
@@ -228,17 +277,18 @@ export function resolveOAuthRelayRedirect(platform, searchParams) {
 
 /**
  * Pure WebCrypto HKDF-SHA256 + AES-256-GCM Edge Secret Vault (for Cloudflare Workers KV).
- * Extracted from agentmine-models/src/admin-auth.js.
+ * Uses chunk-safe Base64 encoding (handles >100KB payloads without stack overflow),
+ * per-envelope random HKDF salt (v2), optional AAD, and backward-compatible v1 decrypt.
  */
 export function createEdgeCryptoVault({ masterSecret, info = 'agentmine-edge-vault-v1' } = {}) {
   if (!masterSecret || String(masterSecret).length < 16) {
     throw new Error('masterSecret must be at least 16 characters.');
   }
 
-  async function deriveAesKey() {
+  async function deriveAesKey(saltBytes) {
     const baseKey = await crypto.subtle.importKey('raw', enc.encode(String(masterSecret)), 'HKDF', false, ['deriveKey']);
     return crypto.subtle.deriveKey(
-      { name: 'HKDF', hash: 'SHA-256', salt: enc.encode('agentmine-salt-v1'), info: enc.encode(info) },
+      { name: 'HKDF', hash: 'SHA-256', salt: saltBytes, info: enc.encode(info) },
       baseKey,
       { name: 'AES-GCM', length: 256 },
       false,
@@ -247,21 +297,31 @@ export function createEdgeCryptoVault({ masterSecret, info = 'agentmine-edge-vau
   }
 
   return {
-    async encrypt(plaintext) {
-      const key = await deriveAesKey();
+    async encrypt(plaintext, { aad = '' } = {}) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const key = await deriveAesKey(salt);
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(String(plaintext))));
-      const toB64 = (arr) => btoa(String.fromCharCode(...arr));
-      return { v: 1, iv: toB64(iv), ct: toB64(ct) };
+      const params = aad
+        ? { name: 'AES-GCM', iv, additionalData: enc.encode(String(aad)) }
+        : { name: 'AES-GCM', iv };
+      const ct = new Uint8Array(await crypto.subtle.encrypt(params, key, enc.encode(String(plaintext))));
+      const env = { v: 2, salt: bytesToBase64(salt), iv: bytesToBase64(iv), ct: bytesToBase64(ct) };
+      if (aad) env.aad = String(aad);
+      return env;
     },
-    async decrypt(envelope) {
-      const key = await deriveAesKey();
-      const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-      const pt = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: fromB64(envelope.iv) },
-        key,
-        fromB64(envelope.ct)
-      );
+    async decrypt(envelope, { expectedAad = null } = {}) {
+      if (!envelope || typeof envelope !== 'object' || !envelope.iv || !envelope.ct) {
+        throw new Error('Invalid edge vault envelope.');
+      }
+      const saltBytes = envelope.v === 2 && envelope.salt
+        ? base64ToBytes(envelope.salt)
+        : enc.encode('agentmine-salt-v1');
+      const key = await deriveAesKey(saltBytes);
+      const aadVal = expectedAad !== null ? String(expectedAad) : (envelope.aad ? String(envelope.aad) : '');
+      const params = aadVal
+        ? { name: 'AES-GCM', iv: base64ToBytes(envelope.iv), additionalData: enc.encode(aadVal) }
+        : { name: 'AES-GCM', iv: base64ToBytes(envelope.iv) };
+      const pt = await crypto.subtle.decrypt(params, key, base64ToBytes(envelope.ct));
       return dec.decode(pt);
     },
   };

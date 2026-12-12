@@ -1041,8 +1041,8 @@ export function createDataGrid(container, config = {}) {
           topRow.appendChild(titleEl);
           card.appendChild(topRow);
 
-          const metaRow = document.createElement('div');
-          metaRow.className = 'ag-default-meta';
+          const kvGrid = document.createElement('dl');
+          kvGrid.className = 'ag-kv-grid';
           for (const col of columns) {
             if (col === primaryCol || col.hideInMeta) continue;
             const rawVal = row[col.key];
@@ -1057,12 +1057,31 @@ export function createDataGrid(container, config = {}) {
                 formatted = new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
               }
             }
-            const pill = document.createElement('span');
-            pill.className = 'ag-meta-pill';
-            pill.textContent = col.type === 'number' ? `${col.label || col.key} ${formatted}` : formatted;
-            metaRow.appendChild(pill);
+            const item = document.createElement('div');
+            const isWide = formatted.length > 26 || formatted.includes(',');
+            item.className = `ag-kv-item${isWide ? ' ag-kv-wide' : ''}`;
+
+            const dt = document.createElement('dt');
+            dt.className = 'ag-kv-label';
+            dt.textContent = col.label || col.key;
+
+            const dd = document.createElement('dd');
+            dd.className = `ag-kv-value${col.type === 'number' ? ' ag-kv-num' : ''}`;
+            if (formatted.startsWith('@agentmine/')) {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'ag-kv-link';
+              btn.setAttribute('data-open-pkg-name', formatted);
+              btn.textContent = formatted;
+              dd.appendChild(btn);
+            } else {
+              dd.textContent = formatted;
+            }
+
+            item.append(dt, dd);
+            kvGrid.appendChild(item);
           }
-          if (metaRow.childNodes.length > 0) card.appendChild(metaRow);
+          if (kvGrid.childNodes.length > 0) card.appendChild(kvGrid);
 
           // Fixed-slot 2-zone CRUD actions (Safe Edit left-aligned, Danger Delete pinned right)
           if (crud && (crud.onUpdate || crud.onDelete)) {

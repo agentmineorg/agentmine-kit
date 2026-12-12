@@ -246,6 +246,199 @@ export function createRbacEngine(roleDefinitions = []) {
         err.code = 'FORBIDDEN_ROLE';
         throw err;
       }
+      return {
+        allowed: true,
+      };
+    },
+  };
+}
+
+/**
+ * Layer-1 ($0) Self-Observing Friction Detector & Autonomous Improvement Queue.
+ * Tracks multi-click friction (>=4 clicks to reach an action), runtime errors, live DOM layout defects,
+ * and Admin/user friction reports — automatically promoting recurring bottlenecks into 1-tap shortcuts
+ * or structured MCP-readable Auto-Fix proposals for autonomous coding agents.
+ */
+export function createFrictionEngine({ filePath = null, maxSignals = 300, maxProposals = 100 } = {}) {
+  let state = { signals: [], proposals: [], pinnedShortcuts: [] };
+
+  function load() {
+    if (!filePath || !fs.existsSync(filePath)) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        state = {
+          signals: Array.isArray(parsed.signals) ? parsed.signals : [],
+          proposals: Array.isArray(parsed.proposals) ? parsed.proposals : [],
+          pinnedShortcuts: Array.isArray(parsed.pinnedShortcuts) ? parsed.pinnedShortcuts : [],
+        };
+      }
+    } catch {
+      state = { signals: [], proposals: [], pinnedShortcuts: [] };
+    }
+  }
+
+  function save() {
+    if (!filePath) return;
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const tmp = `${filePath}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+    fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
+    fs.renameSync(tmp, filePath);
+  }
+
+  load();
+
+  function upsertProposal({ signature, category, title, detail, actionType = 'agent_fix', targetTab = '', targetSub = '', label = '' }) {
+    const existing = state.proposals.find((p) => p.signature === signature && p.status === 'open');
+    const now = new Date().toISOString();
+    if (existing) {
+      existing.occurrences += 1;
+      existing.lastSeenAt = now;
+      if (detail) existing.detail = detail;
+      save();
+      return existing;
+    }
+    const proposal = {
+      id: createId('prop'),
+      signature,
+      category,
+      title: String(title || 'Detected UX Friction').slice(0, 140),
+      detail: String(detail || '').slice(0, 400),
+      actionType, // 'pin_shortcut' | 'agent_fix'
+      targetTab: String(targetTab || ''),
+      targetSub: String(targetSub || ''),
+      shortcutLabel: String(label || '').slice(0, 40),
+      status: 'open', // 'open' | 'applied' | 'resolved' | 'dismissed'
+      occurrences: 1,
+      detectedAt: now,
+      lastSeenAt: now,
+      resolvedAt: null,
+    };
+    state.proposals.unshift(proposal);
+    if (state.proposals.length > maxProposals) state.proposals = state.proposals.slice(0, maxProposals);
+    save();
+    return proposal;
+  }
+
+  return {
+    recordSignal({
+      type = 'user_feedback',
+      detail = '',
+      tab = '',
+      sub = '',
+      label = '',
+      clickCount = 0,
+      clickPath = [],
+      viewport = '',
+      actor = 'user',
+    } = {}) {
+      const now = new Date().toISOString();
+      const sig = {
+        id: createId('sig'),
+        type: String(type || 'user_feedback'),
+        detail: String(detail || '').slice(0, 400),
+        tab: String(tab || ''),
+        sub: String(sub || ''),
+        label: String(label || '').slice(0, 60),
+        clickCount: Math.max(0, Number(clickCount) || 0),
+        clickPath: Array.isArray(clickPath) ? clickPath.slice(-8).map((s) => String(s).slice(0, 40)) : [],
+        viewport: String(viewport || ''),
+        actor: String(actor || 'user'),
+        createdAt: now,
+      };
+      state.signals.unshift(sig);
+      if (state.signals.length > maxSignals) state.signals = state.signals.slice(0, maxSignals);
+
+      let proposal = null;
+      if (sig.type === 'multi_click_friction' && sig.clickCount >= 4) {
+        const dest = sig.label || `${sig.tab}${sig.sub ? ` / ${sig.sub}` : ''}` || 'Frequent Action';
+        proposal = upsertProposal({
+          signature: `shortcut:${sig.tab}:${sig.sub}:${dest}`,
+          category: 'Workflow Friction',
+          title: `Promote "${dest}" to 1-Tap Shortcut`,
+          detail: `Took ${sig.clickCount} clicks (${sig.clickPath.join(' -> ')}). Pinning reduces this to 1 tap.`,
+          actionType: 'pin_shortcut',
+          targetTab: sig.tab,
+          targetSub: sig.sub,
+          label: dest,
+        });
+      } else if (sig.type === 'ui_defect_detected') {
+        proposal = upsertProposal({
+          signature: `ui:${sig.tab}:${sig.detail.slice(0, 60)}`,
+          category: 'Live UI Defect',
+          title: `Auto-Detected UI Defect on ${sig.tab || 'current screen'}`,
+          detail: sig.detail,
+          actionType: 'agent_fix',
+          targetTab: sig.tab,
+          targetSub: sig.sub,
+        });
+      } else if (sig.type === 'runtime_error') {
+        proposal = upsertProposal({
+          signature: `err:${sig.detail.slice(0, 60)}`,
+          category: 'Runtime Error',
+          title: `Runtime Error Captured (${sig.tab || 'app'})`,
+          detail: sig.detail,
+          actionType: 'agent_fix',
+          targetTab: sig.tab,
+        });
+      } else if (sig.type === 'user_feedback' && sig.detail.trim()) {
+        proposal = upsertProposal({
+          signature: `fb:${sig.tab}:${sig.detail.toLowerCase().slice(0, 50)}`,
+          category: 'Admin / User Report',
+          title: sig.detail.slice(0, 90),
+          detail: `Reported on ${sig.tab || 'app'} (${sig.viewport || 'unknown viewport'})${sig.clickPath.length ? ` after: ${sig.clickPath.join(' -> ')}` : ''}`,
+          actionType: 'agent_fix',
+          targetTab: sig.tab,
+          targetSub: sig.sub,
+        });
+      } else {
+        save();
+      }
+      return { signal: sig, proposal };
+    },
+
+    applyProposal(id, { resolutionNote = '' } = {}) {
+      const prop = state.proposals.find((p) => p.id === id);
+      if (!prop) return null;
+      const now = new Date().toISOString();
+      if (prop.actionType === 'pin_shortcut' && prop.targetTab) {
+        const exists = state.pinnedShortcuts.some((s) => s.tab === prop.targetTab && s.sub === prop.targetSub);
+        if (!exists) {
+          state.pinnedShortcuts.push({
+            id: createId('pin'),
+            label: prop.shortcutLabel || prop.targetTab,
+            tab: prop.targetTab,
+            sub: prop.targetSub,
+            pinnedAt: now,
+          });
+        }
+        prop.status = 'applied';
+      } else {
+        prop.status = 'resolved';
+      }
+      prop.resolvedAt = now;
+      if (resolutionNote) prop.resolutionNote = String(resolutionNote).slice(0, 240);
+      save();
+      return prop;
+    },
+
+    dismissProposal(id) {
+      const prop = state.proposals.find((p) => p.id === id);
+      if (!prop) return null;
+      prop.status = 'dismissed';
+      prop.resolvedAt = new Date().toISOString();
+      save();
+      return prop;
+    },
+
+    list({ status = '' } = {}) {
+      const proposals = status ? state.proposals.filter((p) => p.status === status) : state.proposals;
+      return {
+        proposals: [...proposals],
+        pinnedShortcuts: [...state.pinnedShortcuts],
+        signalCount: state.signals.length,
+        openCount: state.proposals.filter((p) => p.status === 'open').length,
+      };
     },
   };
 }

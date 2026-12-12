@@ -259,6 +259,22 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.cardPillDumpCheck) {
+    add(
+      'zero_unlabeled_pill_dump_in_cards',
+      Boolean(metrics.cardPillDumpCheck.ok),
+      String(metrics.cardPillDumpCheck.detail || '')
+    );
+  }
+
+  if (metrics.middleDotWallCheck) {
+    add(
+      'zero_middle_dot_metadata_walls',
+      Boolean(metrics.middleDotWallCheck.ok),
+      String(metrics.middleDotWallCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -833,6 +849,43 @@ export async function auditLiveApp({
       };
     });
 
+    const cardPillDumpCheck = await page.evaluate(() => {
+      const bad = [];
+      const cards = document.querySelectorAll('.ag-default-row, .series-card');
+      for (const card of cards) {
+        if (card.offsetParent === null) continue;
+        const metaPills = [...card.querySelectorAll('.ag-meta-pill')].filter((el) => el.offsetParent !== null);
+        if (metaPills.length >= 4) {
+          bad.push({ pills: metaPills.length, sample: metaPills.slice(0, 4).map((el) => (el.textContent || '').trim()) });
+        }
+      }
+      return {
+        ok: bad.length === 0,
+        detail: bad.length === 0
+          ? `checked=${cards.length} cards, structured key-value layout clean`
+          : `unlabeled pill dumps detected (>=4 pills in card — use aligned .ag-kv-grid instead): ${JSON.stringify(bad.slice(0, 3))}`,
+      };
+    });
+
+    const middleDotWallCheck = await page.evaluate(() => {
+      const bad = [];
+      const nodes = document.querySelectorAll('p, span, dd, li, .muted, .kpi-sub');
+      for (const el of nodes) {
+        if (el.offsetParent === null || el.closest('pre, code')) continue;
+        const txt = (el.textContent || '').trim();
+        const dotCount = (txt.match(/·/g) || []).length;
+        if (dotCount >= 3 && txt.length > 24) {
+          bad.push(txt.slice(0, 80));
+        }
+      }
+      return {
+        ok: bad.length === 0,
+        detail: bad.length === 0
+          ? 'zero middle-dot metadata walls'
+          : `unstructured middle-dot metadata walls (>=3 "·" separators — use aligned key-value grid): ${JSON.stringify(bad.slice(0, 3))}`,
+      };
+    });
+
     const base = evaluateFounderInvariants({
       httpStatus: resp?.status() || 0,
       pageErrors,
@@ -856,6 +909,8 @@ export async function auditLiveApp({
       ...(subtabsThumbZoneCheck ? { subtabsThumbZoneCheck } : {}),
       doubleEscapedHtmlCheck,
       cardPillOverflowCheck,
+      cardPillDumpCheck,
+      middleDotWallCheck,
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,

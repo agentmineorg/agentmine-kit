@@ -96,10 +96,11 @@ function normalizeRecord(input, columns, { existing = null, idPrefix = 'rec', ow
     base[col.key] = coerceFieldValue(input?.[col.key], col);
   }
 
-  // Validate required fields on create
-  if (!existing) {
-    for (const col of columns) {
-      if (col.required && (base[col.key] === '' || base[col.key] === null || base[col.key] === undefined)) {
+  // Validate required fields on create and when explicitly modified on update
+  for (const col of columns) {
+    if (!col.required) continue;
+    if (!existing || Object.prototype.hasOwnProperty.call(input || {}, col.key)) {
+      if (base[col.key] === '' || base[col.key] === null || base[col.key] === undefined) {
         const err = new Error(`Field "${col.label || col.key}" is required.`);
         err.statusCode = 400;
         throw err;
@@ -196,7 +197,7 @@ async function createBackendAdapter({ backend = 'memory', filePath = null, db = 
     for (const [owner, m] of mapByOwner.entries()) {
       obj[owner] = [...m.values()];
     }
-    const tmp = `${filePath}.tmp.${process.pid}`;
+    const tmp = `${filePath}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
     fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
     fs.renameSync(tmp, filePath);
   }
@@ -351,17 +352,16 @@ export async function createCrudCollection({
     bulkCreate(items = [], { ownerId = defaultOwnerId, recordUndo = true } = {}) {
       if (!Array.isArray(items) || items.length === 0) return { created: [], count: 0 };
       const capped = items.slice(0, 200);
-      const created = [];
-      for (const raw of capped) {
-        const rec = normalizeRecord(raw, columns, { idPrefix, ownerId });
+      // Pre-validate all records atomically before mutating storage so a bad row never causes partial dirty writes.
+      const prepared = capped.map((raw) => normalizeRecord(raw, columns, { idPrefix, ownerId }));
+      for (const rec of prepared) {
         adapter.put(ownerId, rec);
-        created.push(rec);
       }
-      if (recordUndo && created.length > 0) {
-        pushUndo(ownerId, { type: 'bulk_create', ids: created.map((r) => r.id), previous: [] });
+      if (recordUndo && prepared.length > 0) {
+        pushUndo(ownerId, { type: 'bulk_create', ids: prepared.map((r) => r.id), previous: [] });
       }
-      notify('bulk_created', ownerId, { count: created.length, ids: created.map((r) => r.id) });
-      return { created, count: created.length };
+      notify('bulk_created', ownerId, { count: prepared.length, ids: prepared.map((r) => r.id) });
+      return { created: prepared, count: prepared.length };
     },
 
     bulkUpdate(ids = [], patch = {}, { ownerId = defaultOwnerId, recordUndo = true } = {}) {

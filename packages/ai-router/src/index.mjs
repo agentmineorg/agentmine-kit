@@ -6,17 +6,23 @@
  *  - Layer 1 ($0): Pure deterministic rules, regex, SQL, distilled recipes.
  *  - Layer 2 (Non-Autoregressive ML): Single-pass classifiers, scorers, embeddings, Decisions API.
  *    Explicitly rejects autoregressive LLMs (e.g. Gemini Flash, GPT, Claude) mislabeled as Layer 2.
- *  - Layer 3 (Autoregressive LLMs): Creativity, visual critique, novel diagnosis — cached by SHA-256,
- *    governed by daily USD & call caps, protected by circuit breakers, and distilled down to Layer 1.
+ *  - Layer 3 (Autoregressive LLMs): Creativity, visual critique, novel diagnosis — cached by canonical
+ *    SHA-256 (bounded LRU + TTL), governed by auto-resetting UTC daily USD & call caps, protected by
+ *    circuit breakers, and distilled down to Layer 1.
  */
 
 import crypto from 'node:crypto';
 
-const AUTOREGRESSIVE_LLM_RE = /\b(gemini-\d|gemini-flash|gemini-pro|gpt-4|gpt-5|gpt-oss|claude-|deepseek-|llama-3|qwen|o1-|o3-)\b/i;
+const AUTOREGRESSIVE_LLM_RE =
+  /(?:^|[^a-z0-9])(gemini-\d|gemini-flash|gemini-pro|gpt-3\.5|gpt-4|gpt-5|gpt-oss|claude-|sonnet|opus|haiku|deepseek-|llama-3|qwen|mistral-|grok-|command-r|o1-|o3-|o4-)/i;
+
+const LEGIT_NON_AUTOREGRESSIVE_RE =
+  /\b(text-embedding|gemini-embedding|embedding-\d|embed-v\d|decisions|rerank|bge-|deberta|roberta|modernbert|xgboost|lightgbm)\b/i;
 
 export function assertNonAutoregressiveL2Model(modelId = '') {
   const s = String(modelId || '').trim();
-  if (s && AUTOREGRESSIVE_LLM_RE.test(s) && !/decisions|classifier|embed|rerank/i.test(s)) {
+  if (!s) return true;
+  if (AUTOREGRESSIVE_LLM_RE.test(s) && !LEGIT_NON_AUTOREGRESSIVE_RE.test(s)) {
     const err = new Error(
       `Layer-2 boundary violation: "${s}" is an autoregressive LLM (Layer 3), not a non-autoregressive Layer-2 classifier/scorer.`
     );
@@ -24,6 +30,23 @@ export function assertNonAutoregressiveL2Model(modelId = '') {
     throw err;
   }
   return true;
+}
+
+export function stableStringify(value, seen = new WeakSet()) {
+  if (value === null || value === undefined) return String(value);
+  if (typeof value === 'bigint') return `"${value.toString()}n"`;
+  if (typeof value !== 'object') return JSON.stringify(value);
+  if (seen.has(value)) return '"[Circular]"';
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return `[${value.map((v) => stableStringify(v, seen)).join(',')}]`;
+    }
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k], seen)}`).join(',')}}`;
+  } finally {
+    seen.delete(value);
+  }
 }
 
 export function createCircuitBreaker({ failureThreshold = 3, cooldownMs = 60_000 } = {}) {
@@ -55,6 +78,10 @@ export function createCircuitBreaker({ failureThreshold = 3, cooldownMs = 60_000
       if (s.failures >= failureThreshold) {
         s.openUntil = nowMs + cooldownMs;
       }
+    },
+    reset(providerId = null) {
+      if (providerId === null) state.clear();
+      else state.delete(providerId);
     },
     snapshot(nowMs = Date.now()) {
       const out = {};
@@ -102,6 +129,8 @@ export function createModelRegistry({ models = SEED_MODEL_CATALOG, aliases = {} 
         .sort((a, b) => b.valueScore - a.valueScore);
     },
     upsert(entry) {
+      if (!entry?.id) throw new Error('Model entry requires an id.');
+      if (entry.layer === 'L2') assertNonAutoregressiveL2Model(entry.id);
       const idx = list.findIndex((m) => m.id === entry.id);
       if (idx >= 0) list[idx] = { ...list[idx], ...entry };
       else list.push({ ...entry });
@@ -114,8 +143,8 @@ export function createModelRegistry({ models = SEED_MODEL_CATALOG, aliases = {} 
  * Strict 3-Layer Router with:
  *  - Distilled L1 rule registry (L3 -> L1 promotion drops repeat work to $0)
  *  - L2 non-autoregressive boundary enforcement
- *  - Semantic SHA-256 cache for L3
- *  - Daily L3 budget & call governance
+ *  - Canonical SHA-256 semantic cache for L3 with bounded LRU eviction & TTL
+ *  - Auto-resetting UTC daily L3 budget & call governance
  *  - Automatic provider failover via Circuit Breaker
  */
 export function createLayeredRouter({
@@ -124,10 +153,17 @@ export function createLayeredRouter({
   dailyL3CallCap = 30,
   avgBaselineL3CostUsd = 0.012,
   avgBaselineL3Tokens = 1800,
+  maxCacheEntries = 500,
+  cacheTtlMs = 24 * 60 * 60 * 1000,
+  nowFn = () => Date.now(),
 } = {}) {
-  const distilledRecipes = new Map(); // taskKey -> { pattern, result, promotedAt, hits }
-  const l3Cache = new Map(); // sha256 -> { result, createdAt }
+  const distilledRecipes = new Map();
+  const l3Cache = new Map(); // sha256 -> { result, createdAt, expiresAt }
   const breaker = createCircuitBreaker();
+
+  const utcDayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+  let activeUtcDay = utcDayOf(nowFn());
+
   const telemetry = {
     l1Calls: 0,
     distilledHits: 0,
@@ -136,10 +172,46 @@ export function createLayeredRouter({
     l3CacheHits: 0,
     l3CostUsd: 0,
     l3TokensUsed: 0,
+    dailyL3Calls: 0,
+    dailyL3CostUsd: 0,
   };
 
+  function maybeRolloverDay() {
+    const today = utcDayOf(nowFn());
+    if (today !== activeUtcDay) {
+      activeUtcDay = today;
+      telemetry.dailyL3Calls = 0;
+      telemetry.dailyL3CostUsd = 0;
+    }
+  }
+
   function hashKey(taskName, input) {
-    return crypto.createHash('sha256').update(`${taskName}:${JSON.stringify(input ?? '')}`).digest('hex');
+    return crypto.createHash('sha256').update(`${taskName}:${stableStringify(input ?? '')}`).digest('hex');
+  }
+
+  function getCachedL3(cKey) {
+    const entry = l3Cache.get(cKey);
+    if (!entry) return null;
+    if (nowFn() > entry.expiresAt) {
+      l3Cache.delete(cKey);
+      return null;
+    }
+    // Refresh LRU position
+    l3Cache.delete(cKey);
+    l3Cache.set(cKey, entry);
+    return entry;
+  }
+
+  function setCachedL3(cKey, result) {
+    if (maxCacheEntries <= 0) return;
+    if (l3Cache.has(cKey)) l3Cache.delete(cKey);
+    while (l3Cache.size >= maxCacheEntries) {
+      const oldest = l3Cache.keys().next().value;
+      if (oldest === undefined) break;
+      l3Cache.delete(oldest);
+    }
+    const ts = nowFn();
+    l3Cache.set(cKey, { result, createdAt: ts, expiresAt: ts + cacheTtlMs });
   }
 
   return {
@@ -148,7 +220,7 @@ export function createLayeredRouter({
       distilledRecipes.set(String(taskKey), {
         taskKey: String(taskKey),
         resolverFn,
-        promotedAt: new Date().toISOString(),
+        promotedAt: new Date(nowFn()).toISOString(),
         hits: 0,
         meta,
       });
@@ -161,16 +233,20 @@ export function createLayeredRouter({
         meta,
       }));
     },
+    clearCache() {
+      l3Cache.clear();
+    },
     async execute({
       taskName = 'task',
       input = null,
       l1Fn = null,
       l2ModelId = '',
       l2Fn = null,
-      l3Providers = [], // Array<{ providerId, fn, estimatedCostUsd, estimatedTokens }>
+      l3Providers = [],
       allowDistill = true,
     } = {}) {
       const t0 = performance.now();
+      maybeRolloverDay();
 
       // 0. Check distilled L1 recipe first ($0)
       const distilled = distilledRecipes.get(taskName);
@@ -225,10 +301,11 @@ export function createLayeredRouter({
         }
       }
 
-      // 3. Layer 3 (Autoregressive LLM with SHA-256 semantic cache + circuit breaker + budget cap)
+      // 3. Layer 3 (Autoregressive LLM with canonical SHA-256 LRU cache + circuit breaker + UTC daily budget cap)
       if (Array.isArray(l3Providers) && l3Providers.length > 0) {
         const cKey = hashKey(taskName, input);
-        if (l3Cache.has(cKey)) {
+        const cached = getCachedL3(cKey);
+        if (cached) {
           telemetry.l3CacheHits += 1;
           return {
             layer: 'L3_CACHE',
@@ -237,31 +314,42 @@ export function createLayeredRouter({
             tokensUsed: 0,
             cacheHit: true,
             latencyMs: Number((performance.now() - t0).toFixed(2)),
-            result: l3Cache.get(cKey).result,
+            result: cached.result,
           };
         }
 
-        const estCost = Number(l3Providers[0]?.estimatedCostUsd ?? avgBaselineL3CostUsd);
-        if (telemetry.l3Calls >= dailyL3CallCap || telemetry.l3CostUsd + estCost > dailyL3BudgetUsd) {
-          const err = new Error(`L3 daily governance cap reached (${telemetry.l3Calls}/${dailyL3CallCap}, $${telemetry.l3CostUsd.toFixed(4)}/${dailyL3BudgetUsd}).`);
+        const nowMs = nowFn();
+        const availableProviders = l3Providers.filter((p) => breaker.isAvailable(p.providerId || 'default', nowMs));
+        if (availableProviders.length === 0) {
+          const err = new Error('All L3 providers are unavailable (circuit open).');
+          err.code = 'L3_CIRCUIT_OPEN';
+          throw err;
+        }
+
+        const estCost = Number(availableProviders[0]?.estimatedCostUsd ?? avgBaselineL3CostUsd);
+        if (telemetry.dailyL3Calls >= dailyL3CallCap || telemetry.dailyL3CostUsd + estCost > dailyL3BudgetUsd) {
+          const err = new Error(
+            `L3 daily governance cap reached (${telemetry.dailyL3Calls}/${dailyL3CallCap}, $${telemetry.dailyL3CostUsd.toFixed(4)}/${dailyL3BudgetUsd}).`
+          );
           err.code = 'L3_BUDGET_CAP';
           throw err;
         }
 
         let lastErr = null;
-        for (const prov of l3Providers) {
+        for (const prov of availableProviders) {
           const pid = prov.providerId || 'default';
-          if (!breaker.isAvailable(pid)) continue;
           try {
             const out = await prov.fn(input);
             breaker.recordSuccess(pid);
             const cost = Number(out?.costUsd ?? prov.estimatedCostUsd ?? estCost);
             const tokens = Number(out?.tokensUsed ?? prov.estimatedTokens ?? avgBaselineL3Tokens);
             telemetry.l3Calls += 1;
+            telemetry.dailyL3Calls += 1;
             telemetry.l3CostUsd = Number((telemetry.l3CostUsd + cost).toFixed(6));
+            telemetry.dailyL3CostUsd = Number((telemetry.dailyL3CostUsd + cost).toFixed(6));
             telemetry.l3TokensUsed += tokens;
             const payload = out?.result !== undefined ? out.result : out;
-            l3Cache.set(cKey, { result: payload, createdAt: Date.now() });
+            setCachedL3(cKey, payload);
 
             if (allowDistill && typeof out?.distilledL1Fn === 'function') {
               this.distillToLayer1(taskName, out.distilledL1Fn, { sourceProvider: pid });
@@ -277,17 +365,18 @@ export function createLayeredRouter({
               result: payload,
             };
           } catch (err) {
-            breaker.recordFailure(pid, err?.message || 'failed');
+            breaker.recordFailure(pid, err?.message || 'failed', nowFn());
             lastErr = err;
           }
         }
-        throw lastErr || new Error('All L3 providers are unavailable (circuit open).');
+        throw lastErr || new Error('All L3 providers failed.');
       }
 
       return { layer: 'NONE', taskName, costUsd: 0, tokensUsed: 0, result: null };
     },
 
     getMetrics() {
+      maybeRolloverDay();
       const totalHandled = telemetry.l1Calls + telemetry.l2Calls + telemetry.l3Calls + telemetry.l3CacheHits;
       const zeroCostCalls = telemetry.l1Calls + telemetry.l3CacheHits;
       const zeroCostRatioPct = totalHandled > 0 ? Number(((zeroCostCalls / totalHandled) * 100).toFixed(1)) : 100;
@@ -295,12 +384,14 @@ export function createLayeredRouter({
       const estimatedTokensSaved = zeroCostCalls * avgBaselineL3Tokens;
       return {
         ...telemetry,
+        activeUtcDay,
+        cacheSize: l3Cache.size,
         totalHandled,
         zeroCostRatioPct,
         estimatedUsdSaved,
         estimatedTokensSaved,
         distilledCount: distilledRecipes.size,
-        providers: breaker.snapshot(),
+        providers: breaker.snapshot(nowFn()),
       };
     },
   };

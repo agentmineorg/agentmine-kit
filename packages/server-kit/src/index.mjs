@@ -104,9 +104,28 @@ export function serveMediaWithRange(req, res, filePath) {
   const range = req.headers?.range;
 
   if (range) {
-    const m = /bytes=(\d*)-(\d*)/.exec(range);
-    const start = m && m[1] ? Number(m[1]) : 0;
-    const end = m && m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+    const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+    if (!m || (!m[1] && !m[2])) {
+      res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+      res.end();
+      return true;
+    }
+    let start;
+    let end;
+    if (!m[1] && m[2]) {
+      // RFC 9110 suffix-byte-range-spec: bytes=-500 means the last 500 bytes
+      const suffixLen = Number(m[2]);
+      if (suffixLen <= 0) {
+        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+        res.end();
+        return true;
+      }
+      start = Math.max(0, total - suffixLen);
+      end = total - 1;
+    } else {
+      start = Number(m[1]);
+      end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+    }
     if (start >= total || start > end) {
       res.writeHead(416, { 'Content-Range': `bytes */${total}` });
       res.end();
@@ -336,16 +355,23 @@ export function createSwrCache({ ttlMs = 15_000, staleMs = 60_000 } = {}) {
 /**
  * In-memory sliding-window rate limiter.
  */
-export function createRateLimiter({ limit = 120, windowMs = 60_000 } = {}) {
+export function createRateLimiter({ limit = 120, windowMs = 60_000, maxKeys = 5000 } = {}) {
   const buckets = new Map();
   return {
-    check(key) {
-      const now = Date.now();
+    check(key, now = Date.now()) {
       const cutoff = now - windowMs;
+      if (buckets.size > maxKeys) {
+        for (const [k, timestamps] of buckets.entries()) {
+          if (timestamps.length === 0 || timestamps[timestamps.length - 1] <= cutoff) {
+            buckets.delete(k);
+          }
+          if (buckets.size <= Math.floor(maxKeys * 0.75)) break;
+        }
+      }
       const list = (buckets.get(key) || []).filter((ts) => ts > cutoff);
       if (list.length >= limit) {
         buckets.set(key, list);
-        return { allowed: false, remaining: 0, retryAfterMs: list[0] + windowMs - now };
+        return { allowed: false, remaining: 0, retryAfterMs: Math.max(0, list[0] + windowMs - now) };
       }
       list.push(now);
       buckets.set(key, list);

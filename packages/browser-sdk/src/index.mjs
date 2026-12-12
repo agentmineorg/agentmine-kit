@@ -44,21 +44,26 @@ export const BLOCKED_HOSTS = Object.freeze([
 
 export const BLOCKED_URL_PATHS = Object.freeze([
   /\/(checkout|pay|payment|payments|billing\/pay|purchase|wire-transfer|transfer-funds|send-money)\b/i,
-  /\/(delete-account|close-account|deactivate-account|terminate-account|account\/delete)\b/i,
+  /\/(delete-account|close-account|deactivate-account|terminate-account|account\/delete|eliminar-cuenta)\b/i,
 ]);
 
 export const BLOCKED_ACTION_TEXT_RE =
-  /\b(pay\s*now|place\s*order|confirm\s*payment|complete\s*purchase|submit\s*payment|wire\s*transfer|send\s*money|transfer\s*funds|delete\s*(my\s*)?account|permanently\s*delete\s*account|close\s*(my\s*)?account|deactivate\s*account|checkout\s*now)\b/i;
+  /\b(pay\s*now|place\s*order|confirm\s*payment|complete\s*purchase|submit\s*payment|wire\s*transfer|send\s*money|transfer\s*funds|delete\s*(my\s*)?account|permanently\s*delete\s*account|close\s*(my\s*)?account|deactivate\s*account|checkout\s*now|pagar\s*ahora|confirmar\s*pago|transferir\s*dinero|eliminar\s*(mi\s*)?cuenta|cerrar\s*(mi\s*)?cuenta)\b/i;
 
 export const CONFIRM_ACTION_TEXT_RE =
-  /\b(publish|post\s*now|schedule\s*(video|short|post)?|create\s*(new\s*)?api\s*key|generate\s*(new\s*)?(api\s*)?key|rotate\s*key|revoke\s*key|oauth|authorize\s*app|grant\s*access|save\s*permissions|delete\s*key)\b/i;
+  /\b(publish|post\s*now|schedule\s*(video|short|post)?|create\s*(new\s*)?api\s*key|generate\s*(new\s*)?(api\s*)?key|rotate\s*key|revoke\s*key|oauth|authorize\s*app|grant\s*access|save\s*permissions|delete\s*key|publicar\s*ahora|revocar\s*clave|autorizar\s*app)\b/i;
+
+const DANGEROUS_SCHEME_RE = /^[\s\u0000-\u001f]*(?:javascript|vbscript|data)\s*:/i;
 
 export function parseUrlSafe(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || DANGEROUS_SCHEME_RE.test(trimmed)) return null;
   try {
-    const withScheme = rawUrl.includes('://') ? rawUrl : `https://${rawUrl}`;
+    const withScheme = trimmed.includes('://') ? trimmed : `https://${trimmed}`;
     const u = new URL(withScheme);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.username || u.password) return null;
     return u;
   } catch {
     return null;
@@ -72,7 +77,7 @@ export function normalizeDomainKey(urlOrHost) {
 
 export function isOriginBlocked(rawUrl) {
   const parsed = parseUrlSafe(rawUrl);
-  if (!parsed) return { blocked: true, reason: 'Invalid or non-HTTP(S) URL.' };
+  if (!parsed) return { blocked: true, reason: 'Invalid, credentialed, or non-HTTP(S) URL.' };
   const host = parsed.hostname.toLowerCase();
   for (const re of BLOCKED_HOSTS) {
     if (re.test(host)) {
@@ -99,8 +104,8 @@ export function isActionBlocked({ url = '', action = '', targetLabel = '', value
   if (action && !ALLOWED_ACT_TYPES.includes(action)) {
     return { blocked: true, reason: `Action "${action}" is not in the allowed structured action set.` };
   }
-  if (typeof value === 'string' && /^\s*javascript:/i.test(value)) {
-    return { blocked: true, reason: 'javascript: URLs are blocked.' };
+  if (typeof value === 'string' && DANGEROUS_SCHEME_RE.test(value)) {
+    return { blocked: true, reason: 'Dangerous URI schemes (javascript:/data:/vbscript:) are blocked.' };
   }
   return { blocked: false, reason: null };
 }
@@ -134,6 +139,47 @@ export function requiresConfirmation({ domainPolicy = RISK_LEVELS.BLOCKED, actio
 }
 
 /**
+ * Validates a declarative browser automation recipe against AgentMine safety policies.
+ */
+export function validateRecipe(recipe = {}, { allowlistMap = null } = {}) {
+  const errors = [];
+  if (!recipe || typeof recipe !== 'object') {
+    return { valid: false, errors: ['Recipe must be an object.'] };
+  }
+  if (!recipe.id || !/^[a-z0-9_-]{2,64}$/i.test(String(recipe.id))) {
+    errors.push('Recipe "id" must match /^[a-z0-9_-]{2,64}$/i.');
+  }
+  if (recipe.startUrl) {
+    const originCheck = isOriginBlocked(recipe.startUrl);
+    if (originCheck.blocked) errors.push(`startUrl blocked: ${originCheck.reason}`);
+    else if (allowlistMap) {
+      const pol = evaluateDomainPolicy(recipe.startUrl, allowlistMap);
+      if (!pol.allowed) errors.push(`startUrl policy denied: ${pol.reason}`);
+    }
+  }
+  if (!Array.isArray(recipe.steps) || recipe.steps.length === 0) {
+    errors.push('Recipe must include at least one step.');
+  } else if (recipe.steps.length > 50) {
+    errors.push('Recipe exceeds maximum of 50 steps.');
+  } else {
+    recipe.steps.forEach((step, idx) => {
+      if (!step || typeof step !== 'object') {
+        errors.push(`Step ${idx} must be an object.`);
+        return;
+      }
+      const act = isActionBlocked({
+        url: step.url || '',
+        action: step.action || '',
+        targetLabel: step.targetLabel || step.label || '',
+        value: step.value || '',
+      });
+      if (act.blocked) errors.push(`Step ${idx} blocked: ${act.reason}`);
+    });
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
  * Unified Bridge Relay Client: discovers account-linked remote browsers,
  * updates workspace policies, calls remote MCP/RPC tools, and runs Site Intelligence adapters.
  */
@@ -141,11 +187,20 @@ export function createBridgeClient({
   relayOrigin = 'https://bridge.agentmine.org',
   fetchImpl = globalThis.fetch,
   cacheTtlMs = 15_000,
+  maxCacheEntries = 200,
 } = {}) {
   const cleanOrigin = String(relayOrigin || 'https://bridge.agentmine.org').replace(/\/+$/, '');
   const cache = new Map();
 
   const cacheKey = (token) => crypto.createHash('sha256').update(`${cleanOrigin}|${token}`).digest('hex');
+
+  function setCache(k, value) {
+    if (cache.size >= maxCacheEntries) {
+      const firstKey = cache.keys().next().value;
+      if (firstKey !== undefined) cache.delete(firstKey);
+    }
+    cache.set(k, { value, expiresAt: Date.now() + cacheTtlMs });
+  }
 
   async function requestJson(url, { sessionToken, method = 'GET', body = null, timeoutMs = 6000 }) {
     const controller = new AbortController();
@@ -169,6 +224,10 @@ export function createBridgeClient({
   }
 
   return {
+    clearCache() {
+      cache.clear();
+    },
+
     async listBrowsers({ sessionToken, force = false } = {}) {
       const token = String(sessionToken || '').trim();
       if (!token.startsWith('am_ses_')) return { ok: false, authenticated: false, workspaces: [], browsers: [] };
@@ -210,6 +269,7 @@ export function createBridgeClient({
             name: String(b.name || 'Connected Chrome'),
             online: Boolean(b.online),
             lastSeenAt: b.last_seen_at || '',
+            device: b.device && typeof b.device === 'object' ? b.device : null,
             policies: ov.policies,
           });
         }
@@ -227,16 +287,24 @@ export function createBridgeClient({
         })),
         browsers,
       };
-      cache.set(k, { value, expiresAt: Date.now() + cacheTtlMs });
+      setCache(k, value);
       return value;
     },
 
     async grantDomains({ sessionToken, workspaceId, domains = [], level = 'autonomous' } = {}) {
       const cleanDomains = [...new Set(domains.map((d) => normalizeDomainKey(d)).filter(Boolean))];
       const policies = {};
+      const rejectedDomains = [];
       for (const d of cleanDomains) {
-        if (isOriginBlocked(d).blocked) continue;
+        const check = isOriginBlocked(d);
+        if (check.blocked) {
+          rejectedDomains.push({ domain: d, reason: check.reason });
+          continue;
+        }
         policies[d] = { enabled: true, level: level === 'confirm' ? 'confirm' : 'autonomous' };
+      }
+      if (Object.keys(policies).length === 0) {
+        return { ok: false, allowedDomains: [], rejectedDomains, error: 'No eligible domains to grant.' };
       }
       const res = await requestJson(`${cleanOrigin}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/policies`, {
         sessionToken,
@@ -244,7 +312,38 @@ export function createBridgeClient({
         body: { policies },
       });
       if (res.ok) cache.delete(cacheKey(sessionToken));
-      return res.ok ? { ok: true, allowedDomains: Object.keys(policies), policies: res.data?.policies || policies } : { ok: false, error: res.data?.error || res.error };
+      return res.ok
+        ? { ok: true, workspaceId, allowedDomains: Object.keys(policies), rejectedDomains, policies: res.data?.policies || policies }
+        : { ok: false, allowedDomains: [], rejectedDomains, error: res.data?.error || res.error };
+    },
+
+    async renameBrowser({ sessionToken, workspaceId, browserId, name } = {}) {
+      const cleanName = String(name || '').trim().slice(0, 80);
+      if (!workspaceId || !browserId || !cleanName) {
+        return { ok: false, error: 'Workspace, browser, and a non-empty name are required.' };
+      }
+      const res = await requestJson(
+        `${cleanOrigin}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/browsers/${encodeURIComponent(browserId)}`,
+        { sessionToken, method: 'PATCH', body: { name: cleanName }, timeoutMs: 6000 }
+      );
+      if (res.ok) cache.delete(cacheKey(sessionToken));
+      return res.ok
+        ? { ok: true, browser: res.data?.browser || { id: browserId, name: cleanName } }
+        : { ok: false, error: res.data?.error || res.error || `Could not rename browser (HTTP ${res.status}).` };
+    },
+
+    async removeBrowser({ sessionToken, workspaceId, browserId } = {}) {
+      if (!workspaceId || !browserId) {
+        return { ok: false, error: 'Workspace and browser are required.' };
+      }
+      const res = await requestJson(
+        `${cleanOrigin}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/browsers/${encodeURIComponent(browserId)}`,
+        { sessionToken, method: 'DELETE', timeoutMs: 6000 }
+      );
+      if (res.ok) cache.delete(cacheKey(sessionToken));
+      return res.ok
+        ? { ok: true, removedBrowserId: browserId }
+        : { ok: false, error: res.data?.error || res.error || `Could not remove browser (HTTP ${res.status}).` };
     },
 
     async callTool({ sessionToken, workspaceId, browserId = '', method, params = {}, timeoutMs = 20_000 } = {}) {

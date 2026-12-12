@@ -57,11 +57,14 @@ export function loadOrCreateMasterKey(masterKeyPath) {
   if (fs.existsSync(masterKeyPath)) {
     const raw = fs.readFileSync(masterKeyPath, 'utf8').trim();
     const buf = Buffer.from(raw, 'hex');
-    if (buf.length === 32) return buf;
+    if (buf.length === 32 && /^[0-9a-f]{64}$/i.test(raw)) return buf;
+    throw new Error(`Corrupt master key at "${masterKeyPath}" (expected 64-char hex / 32 bytes).`);
   }
   fs.mkdirSync(path.dirname(masterKeyPath), { recursive: true });
   const key = crypto.randomBytes(32);
-  fs.writeFileSync(masterKeyPath, `${key.toString('hex')}\n`, { mode: 0o600 });
+  const tmp = `${masterKeyPath}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+  fs.writeFileSync(tmp, `${key.toString('hex')}\n`, { mode: 0o600 });
+  fs.renameSync(tmp, masterKeyPath);
   try {
     fs.chmodSync(masterKeyPath, 0o600);
   } catch {}
@@ -69,7 +72,7 @@ export function loadOrCreateMasterKey(masterKeyPath) {
 }
 
 export function encryptSecretValue(plaintext, masterKey, aadLabel = 'agentmine:v2') {
-  const key = Buffer.isBuffer(masterKey) ? masterKey : Buffer.from(String(masterKey), 'hex');
+  const key = Buffer.isBuffer(masterKey) ? masterKey : Buffer.from(String(masterKey || ''), 'hex');
   if (key.length !== 32) throw new Error('Master key must be 32 bytes (256-bit).');
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -90,12 +93,16 @@ export function decryptSecretValue(envelope, masterKey, expectedAad = null) {
   if (!envelope || typeof envelope !== 'object' || !envelope.iv || !envelope.tag || !envelope.ct) {
     throw new Error('Invalid encrypted secret envelope.');
   }
-  const key = Buffer.isBuffer(masterKey) ? masterKey : Buffer.from(String(masterKey), 'hex');
+  const key = Buffer.isBuffer(masterKey) ? masterKey : Buffer.from(String(masterKey || ''), 'hex');
   if (key.length !== 32) throw new Error('Master key must be 32 bytes (256-bit).');
+  const iv = Buffer.from(envelope.iv, 'base64');
+  const tag = Buffer.from(envelope.tag, 'base64');
+  if (iv.length !== 12) throw new Error('Invalid AES-GCM IV length (expected 12 bytes).');
+  if (tag.length !== 16) throw new Error('Invalid AES-GCM auth tag length (expected 16 bytes).');
   const aad = expectedAad || envelope.aad || 'agentmine:v2';
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'));
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
   decipher.setAAD(Buffer.from(String(aad), 'utf8'));
-  decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+  decipher.setAuthTag(tag);
   const decrypted = Buffer.concat([
     decipher.update(Buffer.from(envelope.ct, 'base64')),
     decipher.final(),
@@ -104,19 +111,31 @@ export function decryptSecretValue(envelope, masterKey, expectedAad = null) {
 }
 
 /**
- * Host-pinning policy: rejects overly broad wildcards like "*", "*.com", "*.org", "*.io".
+ * Host-pinning policy: rejects overly broad wildcards like "*", "*.com", "*.org", "*.io",
+ * leading/trailing dots, consecutive dots, and invalid hostname characters.
  */
 export function normalizeHostPattern(raw) {
-  const s = String(raw || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+  let s = String(raw || '').trim().toLowerCase();
   if (!s) return null;
-  if (s === '*' || s === '*.*') return null;
+  if (s.includes('://')) {
+    try {
+      s = new URL(s).hostname.toLowerCase();
+    } catch {
+      return null;
+    }
+  } else {
+    s = s.split('/')[0].split('?')[0].split('#')[0].split(':')[0];
+  }
+  if (!s || s === '*' || s === '*.*' || s.includes('..')) return null;
   if (s.startsWith('*.')) {
     const rest = s.slice(2);
+    if (rest.includes('*') || rest.startsWith('.') || rest.endsWith('.')) return null;
     const labels = rest.split('.').filter(Boolean);
     if (labels.length < 2) return null; // Rejects *.com, *.org, etc.
     if (!/^[a-z0-9.-]+$/.test(rest)) return null;
     return `*.${rest}`;
   }
+  if (s.includes('*') || s.startsWith('.') || s.endsWith('.')) return null;
   const labels = s.split('.').filter(Boolean);
   if (labels.length < 2 && s !== 'localhost') return null;
   if (!/^[a-z0-9.-]+$/.test(s)) return null;
@@ -129,8 +148,8 @@ export function suggestAllowedHosts(secretName) {
 }
 
 export function isHostAllowed(hostname, allowedHosts = []) {
-  const host = String(hostname || '').trim().toLowerCase().split(':')[0];
-  if (!host || !Array.isArray(allowedHosts) || allowedHosts.length === 0) return false;
+  const host = normalizeHostPattern(hostname);
+  if (!host || host.startsWith('*.') || !Array.isArray(allowedHosts) || allowedHosts.length === 0) return false;
   return allowedHosts.some((rawPat) => {
     const pat = normalizeHostPattern(rawPat);
     if (!pat) return false;
@@ -143,22 +162,58 @@ export function isHostAllowed(hostname, allowedHosts = []) {
 }
 
 /**
- * Monotonic intersection: only allows narrowing host permissions, never widening.
+ * Checks whether pattern `candidate` is strictly equal to or narrower than `configured`.
+ * Prevents privilege escalation such as requesting `*.openai.com` when only `sub.openai.com` is allowed.
  */
-export function narrowAllowedHosts(configuredHosts = [], requestedHosts = []) {
-  const cleanConfig = configuredHosts.map(normalizeHostPattern).filter(Boolean);
-  if (!Array.isArray(requestedHosts) || requestedHosts.length === 0) return cleanConfig;
-  return requestedHosts
-    .map(normalizeHostPattern)
-    .filter((h) => h && isHostAllowed(h.replace(/^\*\./, 'sub.'), cleanConfig));
+function isPatternSubsetOf(candidate, configured) {
+  if (!candidate || !configured) return false;
+  if (candidate === configured) return true;
+  if (configured.startsWith('*.')) {
+    const cfgSuffix = configured.slice(2);
+    if (candidate.startsWith('*.')) {
+      const candSuffix = candidate.slice(2);
+      return candSuffix === cfgSuffix || candSuffix.endsWith(`.${cfgSuffix}`);
+    }
+    return candidate.endsWith(`.${cfgSuffix}`) && candidate.length > cfgSuffix.length + 1;
+  }
+  // Exact configured host can NEVER be widened to a wildcard or different host
+  return false;
 }
 
-export function redactSecretsFromText(text, secrets = []) {
+/**
+ * Monotonic intersection: only allows keeping or narrowing host permissions, never widening.
+ */
+export function narrowAllowedHosts(configuredHosts = [], requestedHosts = []) {
+  const cleanConfig = [...new Set((configuredHosts || []).map(normalizeHostPattern).filter(Boolean))];
+  if (!Array.isArray(requestedHosts) || requestedHosts.length === 0) return cleanConfig;
+  const narrowed = requestedHosts
+    .map(normalizeHostPattern)
+    .filter((cand) => cand && cleanConfig.some((cfg) => isPatternSubsetOf(cand, cfg)));
+  return [...new Set(narrowed)];
+}
+
+/**
+ * Redacts raw secrets (and optionally URL-encoded / Base64-encoded variants) from logs & outputs.
+ */
+export function redactSecretsFromText(text, secrets = [], { includeEncoded = true, replacement = '[REDACTED]' } = {}) {
   let out = String(text ?? '');
-  for (const raw of secrets) {
+  const needles = new Set();
+  for (const raw of secrets || []) {
     const val = String(raw || '').trim();
-    if (val.length >= 6 && out.includes(val)) {
-      out = out.split(val).join('[REDACTED]');
+    if (val.length < 6) continue;
+    needles.add(val);
+    if (includeEncoded) {
+      const urlEnc = encodeURIComponent(val);
+      if (urlEnc !== val) needles.add(urlEnc);
+      const b64 = Buffer.from(val, 'utf8').toString('base64');
+      if (b64.length >= 8) needles.add(b64);
+    }
+  }
+  // Sort longest first so substring collisions don't leave fragments behind
+  const sorted = [...needles].sort((a, b) => b.length - a.length);
+  for (const needle of sorted) {
+    if (out.includes(needle)) {
+      out = out.split(needle).join(replacement);
     }
   }
   return out;
@@ -171,7 +226,9 @@ export function loadEnvFileKeys(filePath = path.join(os.homedir(), '.secrets', '
     const allowSet = Array.isArray(allowedKeys) ? new Set(allowedKeys) : null;
     const raw = fs.readFileSync(filePath, 'utf8');
     for (const line of raw.split(/\r?\n/)) {
-      const m = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const m = /^(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)$/.exec(trimmed);
       if (!m) continue;
       const key = m[1];
       if (allowSet && !allowSet.has(key)) continue;
@@ -189,7 +246,7 @@ export function loadEnvFileKeys(filePath = path.join(os.homedir(), '.secrets', '
 
 /**
  * Multi-owner encrypted BYOK provider key store with atomic 0600 file persistence,
- * environment fallback, and zero raw-secret leakage in list/status responses.
+ * master-key rotation, host-pinning assertion, environment fallback, and zero raw-secret leakage.
  */
 export function createEncryptedKeyStore({
   filePath = null,
@@ -200,7 +257,7 @@ export function createEncryptedKeyStore({
 } = {}) {
   const providerList = Array.isArray(providers) ? providers : DEFAULT_KEY_PROVIDERS;
   const providerMap = new Map(providerList.map((p) => [p.id, p]));
-  const masterKey = masterKeyPath
+  let masterKey = masterKeyPath
     ? loadOrCreateMasterKey(masterKeyPath)
     : crypto.randomBytes(32);
 
@@ -219,7 +276,7 @@ export function createEncryptedKeyStore({
   function save() {
     if (!filePath) return;
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.tmp.${process.pid}`;
+    const tmp = `${filePath}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
     fs.writeFileSync(tmp, JSON.stringify(records, null, 2), { mode: 0o600 });
     fs.renameSync(tmp, filePath);
     try {
@@ -284,6 +341,45 @@ export function createEncryptedKeyStore({
         return decryptSecretValue(entry.envelope, masterKey, aad);
       }
       return allowEnvFallback ? getEnvFallback(providerId) : '';
+    },
+    assertHostAllowedForProvider({ ownerId = 'owner:founder', providerId, targetUrl } = {}) {
+      const def = providerMap.get(providerId);
+      const hosts = records[ownerId]?.[providerId]?.allowedHosts || def?.hosts || [];
+      if (!isHostAllowed(targetUrl, hosts)) {
+        const err = new Error(`Host "${targetUrl}" is not allowed for provider "${providerId}".`);
+        err.code = 'HOST_PIN_VIOLATION';
+        throw err;
+      }
+      return true;
+    },
+    rotateMasterKey(nextMasterKey = crypto.randomBytes(32)) {
+      const nextBuf = Buffer.isBuffer(nextMasterKey) ? nextMasterKey : Buffer.from(String(nextMasterKey), 'hex');
+      if (nextBuf.length !== 32) throw new Error('New master key must be 32 bytes (256-bit).');
+      const reencrypted = {};
+      let count = 0;
+      for (const [ownerId, byProv] of Object.entries(records)) {
+        reencrypted[ownerId] = {};
+        for (const [providerId, entry] of Object.entries(byProv || {})) {
+          if (!entry?.envelope) continue;
+          const aad = `agentmine-key:v2:${ownerId}:${providerId}`;
+          const plain = decryptSecretValue(entry.envelope, masterKey, aad);
+          reencrypted[ownerId][providerId] = {
+            ...entry,
+            envelope: encryptSecretValue(plain, nextBuf, aad),
+            updatedAt: new Date().toISOString(),
+          };
+          count += 1;
+        }
+      }
+      masterKey = nextBuf;
+      records = reencrypted;
+      if (masterKeyPath) {
+        const tmp = `${masterKeyPath}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+        fs.writeFileSync(tmp, `${nextBuf.toString('hex')}\n`, { mode: 0o600 });
+        fs.renameSync(tmp, masterKeyPath);
+      }
+      save();
+      return { rotated: count };
     },
     getMaskedStatus({ ownerId = 'owner:founder', allowEnvFallback = true } = {}) {
       return providerList.map((def) => {

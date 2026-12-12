@@ -259,6 +259,59 @@
   word-break: break-word;
 }
 
+/* Structured Key-Value Grid (replaces unlabeled pill-soup dumps) */
+.ag-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-input, 8px);
+  background: var(--surface, #000000);
+  border: 1px solid var(--border, #2f3336);
+}
+.ag-kv-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ag-kv-item.ag-kv-wide {
+  grid-column: 1 / -1;
+}
+.ag-kv-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #8b949e);
+  line-height: 1.25;
+}
+.ag-kv-value {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text, #e7e9ea);
+  line-height: 1.35;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.ag-kv-num {
+  font-variant-numeric: tabular-nums;
+}
+.ag-kv-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent, #1d9bf0);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .ag-default-meta {
   display: flex;
   flex-wrap: wrap;

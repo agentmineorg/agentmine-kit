@@ -9,6 +9,8 @@
   ],
   "scripts": {
     "test": "node --test packages/*/test/*.test.mjs",
+    "verify:examples": "node scripts/verify-examples.mjs",
+    "docs:sync": "node scripts/sync-package-docs.mjs",
     "qa:live": "node packages/qa-founder/bin/agentmine-qa.mjs"
   },
   "engines": {

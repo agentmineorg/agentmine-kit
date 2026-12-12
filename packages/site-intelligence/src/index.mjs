@@ -7,6 +7,7 @@
  * and agentmine-models (validatePublicUrl).
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -18,15 +19,23 @@ export const BOT_BLOCK_RE =
 
 export const LOGIN_URL_RE = /(\/i\/flow\/login|\/login\b|\/accounts\/login|\/signin\b|\/auth\/|accounts\.google\.com)/i;
 
-const PRIVATE_IP_RE = /^(?:127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(?:1[6-9]|2\d|3[01])\.|::1$|fc00:|fe80:)/i;
+const PRIVATE_IP_RE =
+  /^(?:127\.|10\.|192\.168\.|169\.254\.|0\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|172\.(?:1[6-9]|2\d|3[01])\.|::1$|::0?$|fc[0-9a-f]{2}:|fd[0-9a-f]{2}:|fe[89ab][0-9a-f]:|::ffff:(?:127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(?:1[6-9]|2\d|3[01])\.|7f|0a|c0a8|a9fe))/i;
+
+const NUMERIC_OBFUSCATED_IP_RE = /^(?:\d+|0x[0-9a-f]+|0[0-7]+(?:\.0?[0-7]+)*)$/i;
 
 export function isSafePublicUrl(rawUrl) {
   try {
     const u = new URL(String(rawUrl || '').trim());
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    if (u.username || u.password) return false;
     const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return false;
+    if (!host || host === 'localhost' || host === '0.0.0.0' || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localhost')) {
+      return false;
+    }
     if (PRIVATE_IP_RE.test(host)) return false;
+    if (NUMERIC_OBFUSCATED_IP_RE.test(host)) return false;
+    if (!host.includes('.')) return false;
     return true;
   } catch {
     return false;
@@ -68,9 +77,13 @@ export function parseAgeToIso(ageInput = '', nowMs = Date.now()) {
 export function extractStatsFromText(text = '', customPatterns = null) {
   const str = String(text || '');
   const pick = (re) => {
-    const regex = re instanceof RegExp ? re : new RegExp(re, 'i');
-    const m = regex.exec(str);
-    return m ? parseCompactNumber(m[1]) : 0;
+    try {
+      const regex = re instanceof RegExp ? re : new RegExp(re, 'i');
+      const m = regex.exec(str);
+      return m ? parseCompactNumber(m[1]) : 0;
+    } catch {
+      return 0;
+    }
   };
   const base = {
     views: pick(/(\d+(?:\.\d+)?[kmb]?)\s*(?:views?|impressions?)/i),
@@ -491,7 +504,7 @@ export function createTimeSeriesTracker({ filePath = null, maxSnapshotsPerEntity
   function save() {
     if (!filePath) return;
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.tmp.${process.pid}`;
+    const tmp = `${filePath}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
     fs.writeFileSync(tmp, JSON.stringify(entities, null, 2));
     fs.renameSync(tmp, filePath);
   }

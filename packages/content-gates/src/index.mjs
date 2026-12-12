@@ -20,6 +20,12 @@ export const DEFAULT_SLOP_PHRASES = Object.freeze([
   'seamlessly elevate',
   'supercharge your',
   'unleash the power',
+  'testament to',
+  'ever-evolving',
+  'cutting-edge',
+  'navigating the landscape',
+  'beacon of',
+  'in conclusion',
 ]);
 
 const EMOTION_LEXICON = {
@@ -30,6 +36,10 @@ const EMOTION_LEXICON = {
   urgency: /\b(now|today|before it's too late|warning|shift|deadline|risk|collapse|losing|fast|alert|dont miss|don't ignore|next 6 months|immediately)\b/gi,
   awe: /\b(insane|mind-blowing|built|shipped|demo|10x|zero to|breakthrough|live|watch this|incredible|wild|amazing|first time|works in real time)\b/gi,
 };
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 export function normalizeEmotionVector(input = {}) {
   const clean = {};
@@ -86,10 +96,19 @@ export function classifyEmotionVector(text = '') {
   return normalizeEmotionVector(scores);
 }
 
+/**
+ * Word-boundary-aware, deduplicated Layer-1 AI-slop buzzword detector.
+ */
 export function detectAiSlop(text = '', extraPhrases = []) {
-  const hay = String(text || '').toLowerCase();
-  const list = [...DEFAULT_SLOP_PHRASES, ...(extraPhrases || [])];
-  return list.filter((p) => p && hay.includes(String(p).toLowerCase()));
+  const hay = String(text || '');
+  if (!hay.trim()) return [];
+  const list = [...new Set([...DEFAULT_SLOP_PHRASES, ...(Array.isArray(extraPhrases) ? extraPhrases : [])].map((p) => String(p || '').trim()).filter(Boolean))];
+  const hits = [];
+  for (const phrase of list) {
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(phrase)}(?![\\p{L}\\p{N}])`, 'iu');
+    if (re.test(hay)) hits.push(phrase);
+  }
+  return hits;
 }
 
 export function extractSpokenScript(body = '') {
@@ -98,7 +117,7 @@ export function extractSpokenScript(body = '') {
     .map((l) => l.trim())
     .filter(Boolean)
     .filter((l) => !/^\[.*\]$/.test(l))
-    .filter((l) => !/^(?:caption|visual|b-roll)\s*:/i.test(l))
+    .filter((l) => !/^(?:caption|visual|b-roll|sfx|music|camera)\s*:/i.test(l))
     .map((l) => l.replace(/^\[[^\]]+\]\s*/, '').replace(/^["']|["']$/g, '').trim())
     .filter(Boolean)
     .join(' ')
@@ -107,40 +126,40 @@ export function extractSpokenScript(body = '') {
 }
 
 /**
- * Detects verbatim copying (>= minVerbatimWords consecutive words) or first-person impersonation
- * of a third-party source post.
+ * Unicode-aware detector for verbatim copying (>= minVerbatimWords consecutive words)
+ * or first-person impersonation of a third-party source post.
  */
 export function detectSourceMisuse({ draftText = '', sourceText = '', minVerbatimWords = 7 } = {}) {
+  const minW = Math.max(3, Math.floor(Number(minVerbatimWords) || 7));
   const norm = (s) =>
     String(s || '')
       .toLowerCase()
-      .replace(/[^a-z0-9\s']/g, ' ')
+      .replace(/[^\p{L}\p{N}\s']/gu, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   const dWords = norm(draftText).split(' ').filter(Boolean);
   const sWords = norm(sourceText).split(' ').filter(Boolean);
-  if (dWords.length < minVerbatimWords || sWords.length < minVerbatimWords) {
-    return { misuse: false, verbatimMatch: null, impersonationRisk: false };
-  }
-
-  const sourceNgrams = new Set();
-  for (let i = 0; i <= sWords.length - minVerbatimWords; i += 1) {
-    sourceNgrams.add(sWords.slice(i, i + minVerbatimWords).join(' '));
-  }
 
   let verbatimMatch = null;
-  for (let i = 0; i <= dWords.length - minVerbatimWords; i += 1) {
-    const gram = dWords.slice(i, i + minVerbatimWords).join(' ');
-    if (sourceNgrams.has(gram)) {
-      verbatimMatch = gram;
-      break;
+  if (dWords.length >= minW && sWords.length >= minW) {
+    const sourceNgrams = new Set();
+    for (let i = 0; i <= sWords.length - minW; i += 1) {
+      sourceNgrams.add(sWords.slice(i, i + minW).join(' '));
+    }
+    for (let i = 0; i <= dWords.length - minW; i += 1) {
+      const gram = dWords.slice(i, i + minW).join(' ');
+      if (sourceNgrams.has(gram)) {
+        verbatimMatch = gram;
+        break;
+      }
     }
   }
 
-  const firstPersonEventRe = /\b(i bought|i sold|i hired|i fired|i quit|my startup|my boss told me|yesterday i)\b/i;
+  const firstPersonEventRe =
+    /\b(i bought|i sold|i hired|i fired|i quit|i built|i lost|i spent|my startup|my company|my client|my boss told me|yesterday i)\b/i;
   const sourceHasFirstPerson = firstPersonEventRe.test(String(sourceText || ''));
   const draftHasFirstPerson = firstPersonEventRe.test(String(draftText || ''));
-  const hasAttribution = /\b(saw a post|someone shared|a founder|according to|this thread|@)\b/i.test(String(draftText || ''));
+  const hasAttribution = /\b(saw a post|someone shared|a founder|according to|this thread|via|credit|@)\b/i.test(String(draftText || ''));
   const impersonationRisk = sourceHasFirstPerson && draftHasFirstPerson && !hasAttribution;
 
   return {
@@ -161,6 +180,7 @@ export function evaluateDraftQuality({
   sourceText = '',
   mediaKind = '',
   hasSpeech = null,
+  extraSlopPhrases = [],
 } = {}) {
   const flags = [];
   const strengths = [];
@@ -170,7 +190,7 @@ export function evaluateDraftQuality({
   const bodyTrim = String(body || '').trim();
   const firstLine = bodyTrim.split(/\r?\n/).find((l) => l.trim() && !/^\[.*\]$/.test(l.trim())) || hook || '';
 
-  const slopHits = detectAiSlop(fullText);
+  const slopHits = detectAiSlop(fullText, extraSlopPhrases);
   if (slopHits.length > 0) {
     score -= slopHits.length * 14;
     flags.push(`Generic AI buzzwords detected: ${slopHits.join(', ')}`);
@@ -189,6 +209,19 @@ export function evaluateDraftQuality({
     flags.push('Opening hook exceeds 140 chars.');
   }
 
+  // Hashtag spam & ALL-CAPS shouting checks
+  const hashtags = bodyTrim.match(/#[a-z0-9_]+/gi) || [];
+  if (hashtags.length > 4) {
+    score -= 10;
+    flags.push(`Excessive hashtag spam (${hashtags.length} hashtags; keep <= 4).`);
+  }
+  const letters = bodyTrim.replace(/[^a-zA-Z]/g, '');
+  const upperLetters = bodyTrim.replace(/[^A-Z]/g, '');
+  if (letters.length >= 40 && upperLetters.length / letters.length > 0.55) {
+    score -= 12;
+    flags.push('Excessive ALL-CAPS shouting.');
+  }
+
   if (sourceText) {
     const misuse = detectSourceMisuse({ draftText: bodyTrim, sourceText });
     if (misuse.misuse) {
@@ -204,15 +237,21 @@ export function evaluateDraftQuality({
     strengths.push(`Clear emotional anchor (${dominantEmotion} ${emotions[dominantEmotion]}%)`);
   }
 
+  let spokenWordCount = 0;
+  let estimatedSpeechSec = 0;
   if (kind === 'youtube_short') {
     const spoken = extractSpokenScript(bodyTrim);
-    const words = spoken.split(/\s+/).filter(Boolean).length;
-    if (words < 35) {
+    spokenWordCount = spoken.split(/\s+/).filter(Boolean).length;
+    estimatedSpeechSec = Math.round(spokenWordCount / 2.6);
+    if (spokenWordCount < 35) {
       score -= 18;
-      flags.push(`Spoken script is only ${words} words (needs 45-110 words).`);
-    } else if (words <= 135) {
+      flags.push(`Spoken script is only ${spokenWordCount} words (needs 45-110 words).`);
+    } else if (spokenWordCount <= 135) {
       score += 6;
-      strengths.push(`Speakable Short pacing (~${Math.round(words / 2.6)}s)`);
+      strengths.push(`Speakable Short pacing (~${estimatedSpeechSec}s)`);
+    } else {
+      score -= 8;
+      flags.push(`Spoken script is ${spokenWordCount} words (~${estimatedSpeechSec}s; may exceed 60s Short pacing).`);
     }
     if (mediaKind === 'broll_only' || hasSpeech === false) {
       score -= 28;
@@ -229,6 +268,9 @@ export function evaluateDraftQuality({
     score: clamped,
     dominantEmotion,
     emotions,
+    slopHits,
+    spokenWordCount,
+    estimatedSpeechSec,
     flags,
     strengths,
     layer: 'L1',
@@ -247,8 +289,8 @@ export function scoreWithTasteProfile(text, { targetEmotions = {}, preferredTerm
   let alignment = Math.max(0, 100 - Math.round(l1Dist * 0.5));
 
   const lower = String(text || '').toLowerCase();
-  const preferredHits = (preferredTerms || []).filter((t) => t && lower.includes(String(t).toLowerCase()));
-  const avoidedHits = (avoidedTerms || []).filter((t) => t && lower.includes(String(t).toLowerCase()));
+  const preferredHits = [...new Set((preferredTerms || []).filter((t) => t && lower.includes(String(t).toLowerCase())))];
+  const avoidedHits = [...new Set((avoidedTerms || []).filter((t) => t && lower.includes(String(t).toLowerCase())))];
   alignment = Math.max(0, Math.min(100, alignment + preferredHits.length * 6 - avoidedHits.length * 15));
 
   return { score: alignment, emotions: vec, preferredHits, avoidedHits };
