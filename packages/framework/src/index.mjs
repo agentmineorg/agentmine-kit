@@ -400,8 +400,8 @@ function buildAppHtml(spec) {
     </div>
   </header>
 
-  <aside id="appearancePopover" class="popover ui-popover hidden" role="dialog" aria-label="Appearance and role settings">
-    <div class="popover-section">
+  <aside id="appearancePopover" class="popover ui-popover hidden" role="dialog" aria-label="Appearance settings">
+    <div id="rolePreviewSection" class="popover-section hidden">
       <span class="popover-label">Role Preview</span>
       <div class="seg-row-3">
         <button type="button" class="seg-btn active" data-set-role="owner">Owner</button>
@@ -498,7 +498,6 @@ function buildAppHtml(spec) {
       </div>
 
       <div id="settings-sub-workspace" class="sub-panel active">
-        <div id="workspaceModeCard" class="card"></div>
         <div id="adminAuthCard" class="card"></div>
       </div>
 

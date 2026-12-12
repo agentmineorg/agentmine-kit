@@ -291,12 +291,17 @@ export function createDataGrid(container, config = {}) {
     };
   }
 
+  const initialSortsJson = JSON.stringify(state.sorts || []);
+  function isDefaultSortOnly() {
+    return JSON.stringify(state.sorts) === initialSortsJson;
+  }
+
   function countActivePowerControls() {
     let n = 0;
     for (const v of Object.values(state.filters)) {
       if (isFilterActive(v)) n++;
     }
-    n += state.sorts.length;
+    if (!isDefaultSortOnly()) n += state.sorts.length;
     if (state.groupBy) n += 1;
     return n;
   }
@@ -780,17 +785,19 @@ export function createDataGrid(container, config = {}) {
           },
         });
       }
-      state.sorts.forEach((s, idx) => {
-        const col = colByKey.get(s.key) || { key: s.key, label: s.key };
-        chips.push({
-          label: `Sort ${idx + 1}: ${col.label || s.key} ${s.dir === 'desc' ? '↓' : '↑'}`,
-          onRemove: () => {
-            state.sorts.splice(idx, 1);
-            if (state.serverMode) emitQuery(true);
-            render();
-          },
+      if (!isDefaultSortOnly()) {
+        state.sorts.forEach((s, idx) => {
+          const col = colByKey.get(s.key) || { key: s.key, label: s.key };
+          chips.push({
+            label: `Sort ${idx + 1}: ${col.label || s.key} ${s.dir === 'desc' ? '↓' : '↑'}`,
+            onRemove: () => {
+              state.sorts.splice(idx, 1);
+              if (state.serverMode) emitQuery(true);
+              render();
+            },
+          });
         });
-      });
+      }
       if (state.groupBy) {
         const col = colByKey.get(state.groupBy) || { key: state.groupBy, label: state.groupBy };
         chips.push({

@@ -22,29 +22,29 @@ import { evaluateDomainPolicy, isActionBlocked, validateRecipe } from '../../bro
 import { buildFrameworkAppFiles, slugifyAppName } from '../../app-starter/src/index.mjs';
 
 const PACKAGE_META = Object.freeze({
-  'framework': { category: 'Core Framework', playgroundLab: 'mcp' },
-  'app-starter': { category: 'Core Framework', playgroundLab: 'mcp' },
-  'auth-sdk': { category: 'Auth & Security', playgroundLab: 'security' },
-  'webauthn-totp': { category: 'Auth & Security', playgroundLab: 'security' },
-  'secrets-local': { category: 'Auth & Security', playgroundLab: 'security' },
-  'crud-store': { category: 'Data & CRUD', playgroundLab: 'mcp' },
-  'data-grid': { category: 'Data & CRUD', playgroundLab: 'charts' },
-  'server-kit': { category: 'Server & Realtime', playgroundLab: 'mcp' },
-  'worker-kit': { category: 'Edge & Workers', playgroundLab: 'security' },
-  'mcp-kit': { category: 'Agents & MCP', playgroundLab: 'mcp' },
-  'workflow-dag': { category: 'Orchestration', playgroundLab: 'router' },
-  'ui-shell': { category: 'UI & Mobile', playgroundLab: 'charts' },
-  'ui-charts': { category: 'UI & Mobile', playgroundLab: 'charts' },
-  'ai-router': { category: '3-Layer AI', playgroundLab: 'router' },
-  'autonomy-core': { category: '3-Layer AI', playgroundLab: 'router' },
-  'content-gates': { category: 'Content & Quality', playgroundLab: 'content' },
-  'context-guard': { category: 'Content & Quality', playgroundLab: 'content' },
-  'site-intelligence': { category: 'Browser & Intel', playgroundLab: 'intel' },
-  'browser-sdk': { category: 'Browser & Intel', playgroundLab: 'security' },
-  'qa-founder': { category: 'QA & Governance', playgroundLab: 'content' },
-  'media-kit': { category: 'Media & GPU', playgroundLab: 'content' },
-  'colab-runner': { category: 'Media & GPU', playgroundLab: 'router' },
-  'vertical-player': { category: 'Media & GPU', playgroundLab: 'charts' },
+  'framework': { priority: 1, category: 'Core Framework', runtime: 'Node + Browser', summary: 'Full-stack declarative app compiler: Auth, SQLite CRUD, 6-skin UI, Playground, and auto-MCP in ~45 lines.', playgroundLab: 'mcp', labLabel: 'MCP & App Lab' },
+  'ui-shell': { priority: 2, category: 'UI & Mobile', runtime: 'Browser', summary: 'Dark/Light mode, 6 WCAG-AA skins, Left/Right thumb-arc switching, bottom sub-tabs, and monochrome SVGs.', playgroundLab: 'charts', labLabel: 'Charts & UI Lab' },
+  'data-grid': { priority: 3, category: 'Data & CRUD', runtime: 'Node + Browser', summary: 'Aligned Key-Value mobile cards, search, filters, multi-sort, pagination, batch editing, and CSV/JSON export.', playgroundLab: 'charts', labLabel: 'Charts & UI Lab' },
+  'auth-sdk': { priority: 4, category: 'Auth & Security', runtime: 'Node & Edge', summary: 'Built-in scrypt Site Auth + Shared SSO, RBAC permissions, QA-bot isolation, and separation of duties.', playgroundLab: 'security', labLabel: 'Security Lab' },
+  'crud-store': { priority: 5, category: 'Data & CRUD', runtime: 'Node & Edge', summary: 'Portable single + batch CRUD engine with 1-tap Undo across Memory, JSON, node:sqlite, and Cloudflare DO SQLite.', playgroundLab: 'mcp', labLabel: 'MCP & App Lab' },
+  'ai-router': { priority: 6, category: '3-Layer AI', runtime: 'Node', summary: 'Strict L1 ($0) -> L2 classifier -> L3 LLM router with SHA-256 LRU cache, daily budget caps, and L3-to-L1 distillation.', playgroundLab: 'router', labLabel: 'Router & DAG Lab' },
+  'site-intelligence': { priority: 7, category: 'Browser & Intel', runtime: 'Node', summary: 'Declarative per-site extractors, SSRF/login-wall guards, and longitudinal time-series velocity tracking.', playgroundLab: 'intel', labLabel: 'Site Intel Lab' },
+  'browser-sdk': { priority: 8, category: 'Browser & Intel', runtime: 'Node', summary: 'Default-deny payment/deletion safety policy, recipe validator, and remote Chrome relay RPC client.', playgroundLab: 'security', labLabel: 'Security Lab' },
+  'workflow-dag': { priority: 9, category: 'Orchestration', runtime: 'Node', summary: 'Bounded parallel DAG runner with retries, timeouts, atomic checkpoints, AbortSignal, and FIFO mutex.', playgroundLab: 'router', labLabel: 'Router & DAG Lab' },
+  'mcp-kit': { priority: 10, category: 'Agents & MCP', runtime: 'Node & Edge', summary: 'Zero-dependency MCP JSON-RPC 2.0 server supporting tools, resources, prompts, batching, HTTP, and Stdio.', playgroundLab: 'mcp', labLabel: 'MCP & App Lab' },
+  'webauthn-totp': { priority: 11, category: 'Auth & Security', runtime: 'Node & Edge', summary: 'RFC 6238 replay-protected TOTP 2FA (SHA-1/256/512) and WebAuthn Passkey DER/P1363 crypto primitives.', playgroundLab: 'security', labLabel: 'Security Lab' },
+  'secrets-local': { priority: 12, category: 'Auth & Security', runtime: 'Node', summary: 'AES-256-GCM envelope vault with per-owner AAD, master-key rotation, host-pinning, and encoded log redaction.', playgroundLab: 'security', labLabel: 'Security Lab' },
+  'autonomy-core': { priority: 13, category: '3-Layer AI', runtime: 'Node', summary: 'Glass-Box audit ledger, self-observing friction detector, 1-tap shortcut promotion, and declarative UI guard.', playgroundLab: 'router', labLabel: 'Router & DAG Lab' },
+  'content-gates': { priority: 14, category: 'Content & Quality', runtime: 'Node', summary: 'Deterministic $0 anti-slop detector, 6-axis emotion classifier, spoken pacing check, and verbatim copy guard.', playgroundLab: 'content', labLabel: 'Content Lab' },
+  'context-guard': { priority: 15, category: 'Content & Quality', runtime: 'Node', summary: 'Token budget estimator, KV prompt-cache hit & TTL cold-drop analyzer, cost calculator, and compact handoff builder.', playgroundLab: 'content', labLabel: 'Content Lab' },
+  'ui-charts': { priority: 16, category: 'UI & Mobile', runtime: 'Node + Browser', summary: 'XSS-safe adaptive SVG sparklines, negative-aware timeline bars, Pareto frontier scatters, and KPI rings.', playgroundLab: 'charts', labLabel: 'Charts & UI Lab' },
+  'server-kit': { priority: 17, category: 'Server & Realtime', runtime: 'Node', summary: '0ms SSR theme pre-paint, SHA-256 cache-busting, RFC 9110 Range media streaming, SSE bus, SWR cache, and /llms.txt.', playgroundLab: 'mcp', labLabel: 'MCP & App Lab' },
+  'worker-kit': { priority: 18, category: 'Edge & Workers', runtime: 'Cloudflare Edge', summary: 'Web-standard edge router, SWR edge cache, KV rate limiter, OAuth redirect relay, and HKDF AES-GCM vault.', playgroundLab: 'security', labLabel: 'Security Lab' },
+  'qa-founder': { priority: 19, category: 'QA & Governance', runtime: 'Node + Chromium', summary: 'Playwright 390x844 mobile QA CLI enforcing 19+ Founder invariants, WCAG AA contrast, and weighted E2E flows.', playgroundLab: 'content', labLabel: 'Content Lab' },
+  'app-starter': { priority: 20, category: 'Core Framework', runtime: 'Node CLI', summary: 'CLI scaffolding Minute-1 QA-passing full-stack apps with pre-push gates and auto-MCP in ~35 lines.', playgroundLab: 'mcp', labLabel: 'MCP & App Lab' },
+  'media-kit': { priority: 21, category: 'Media & GPU', runtime: 'Node', summary: '9:16 kinetic ASS captions, dead-air audio trim planner, DP cheapest-clip solver, and FFprobe media QA gate.', playgroundLab: 'content', labLabel: 'Content Lab' },
+  'vertical-player': { priority: 22, category: 'Media & GPU', runtime: 'Browser', summary: 'Pre-warmed <16ms lockstep vertical video player chassis with 60Hz audio sync and modal video isolation.', playgroundLab: 'charts', labLabel: 'Charts & UI Lab' },
+  'colab-runner': { priority: 23, category: 'Media & GPU', runtime: 'Node CLI', summary: '4-layer anti-leak Google Colab GPU batch runner with in-VM deadman switch, T4 default, and orphan sweeper.', playgroundLab: 'router', labLabel: 'Router & DAG Lab' },
 });
 
 function countDirLines(dir, matchExt) {
@@ -117,15 +117,21 @@ export async function loadKitPackageCatalog(kitPackagesDir) {
       ? fs.readFileSync(examplePath, 'utf8').replaceAll("'../src/index.mjs'", `'${pj.name}'`).trim()
       : '';
     const readmeMd = fs.existsSync(readmePath) ? fs.readFileSync(readmePath, 'utf8').trim() : '';
-    const meta = PACKAGE_META[slug] || { category: 'Utilities', playgroundLab: 'mcp' };
+    const meta = PACKAGE_META[slug] || { priority: 99, category: 'Utilities', runtime: 'Node', summary: pj.description || '', playgroundLab: 'mcp', labLabel: 'Playground' };
+    const topExport = exportsList[0] || 'default';
+    const importSnippet = `import { ${exportsList.slice(0, 2).join(', ') || topExport} } from '${pj.name || `@agentmine/${slug}`}';`;
 
     items.push({
       id: slug,
+      priority: meta.priority || 99,
       name: pj.name || `@agentmine/${slug}`,
       version: pj.version || '1.0.0',
-      description: pj.description || '',
+      description: meta.summary || pj.description || '',
       category: meta.category,
+      runtime: meta.runtime || 'Node',
+      labLabel: meta.labLabel || 'Playground',
       playgroundLab: meta.playgroundLab,
+      importSnippet,
       layer: 'L1',
       entry,
       sourceFiles: srcStats.files,
@@ -140,6 +146,7 @@ export async function loadKitPackageCatalog(kitPackagesDir) {
     });
   }
 
+  items.sort((a, b) => a.priority - b.priority);
   catalogCache.set(dir, items);
   return items;
 }

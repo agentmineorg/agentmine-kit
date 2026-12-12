@@ -275,6 +275,30 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.duplicatePrimaryCtaCheck) {
+    add(
+      'zero_duplicate_primary_cta_labels',
+      Boolean(metrics.duplicatePrimaryCtaCheck.ok),
+      String(metrics.duplicatePrimaryCtaCheck.detail || '')
+    );
+  }
+
+  if (metrics.wrappedFilterChipsCheck) {
+    add(
+      'zero_wrapped_orphan_filter_chips',
+      Boolean(metrics.wrappedFilterChipsCheck.ok),
+      String(metrics.wrappedFilterChipsCheck.detail || '')
+    );
+  }
+
+  if (metrics.viewerReadonlyCheck) {
+    add(
+      'strict_viewer_readonly_controls',
+      Boolean(metrics.viewerReadonlyCheck.ok),
+      String(metrics.viewerReadonlyCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -886,6 +910,56 @@ export async function auditLiveApp({
       };
     });
 
+    const duplicatePrimaryCtaCheck = await page.evaluate(() => {
+      const counts = new Map();
+      const btns = document.querySelectorAll('.tab-panel.active .fw-btn-primary, .tab-panel.active .ag-btn-primary');
+      for (const b of btns) {
+        if (b.offsetParent === null) continue;
+        if (b.closest('.ag-list')) continue; // repeated per-card actions are expected
+        const lbl = (b.textContent || '').trim().toLowerCase();
+        if (!lbl) continue;
+        counts.set(lbl, (counts.get(lbl) || 0) + 1);
+      }
+      const dupes = [...counts.entries()].filter(([, c]) => c >= 2).map(([l, c]) => `${l} (${c}x)`);
+      return {
+        ok: dupes.length === 0,
+        detail: dupes.length === 0 ? 'zero duplicate primary CTAs' : `duplicate primary CTAs on active screen: ${dupes.join(', ')}`,
+      };
+    });
+
+    const wrappedFilterChipsCheck = await page.evaluate(() => {
+      const bad = [];
+      for (const row of document.querySelectorAll('.ag-pills')) {
+        if (row.offsetParent === null) continue;
+        const pills = [...row.querySelectorAll('.ag-pill')].filter((p) => p.offsetParent !== null);
+        if (pills.length < 2) continue;
+        const tops = new Set(pills.map((p) => Math.round(p.getBoundingClientRect().top / 6)));
+        if (tops.size > 1) {
+          bad.push({ rows: tops.size, count: pills.length });
+        }
+      }
+      return {
+        ok: bad.length === 0,
+        detail: bad.length === 0 ? 'all quick-filter rows stay on 1 single horizontal row' : `wrapped quick-filter chips: ${JSON.stringify(bad)}`,
+      };
+    });
+
+    const viewerReadonlyCheck = await page.evaluate(() => {
+      const roleText = (document.getElementById('roleStatusPill')?.textContent || '').trim().toLowerCase();
+      if (roleText !== 'viewer' && roleText !== 'guest') {
+        return { ok: true, detail: `role=${roleText || 'active'} (write controls allowed)` };
+      }
+      const leaked = [];
+      for (const el of document.querySelectorAll('.ag-add-btn, .ag-btn-danger, .ag-chk')) {
+        if (el.offsetParent === null) continue;
+        leaked.push((el.textContent || el.getAttribute('aria-label') || el.className).trim().slice(0, 30));
+      }
+      return {
+        ok: leaked.length === 0,
+        detail: leaked.length === 0 ? `role=${roleText}: zero leaked write/delete controls` : `read-only role "${roleText}" exposes write controls: ${leaked.slice(0, 4).join(', ')}`,
+      };
+    });
+
     const base = evaluateFounderInvariants({
       httpStatus: resp?.status() || 0,
       pageErrors,
@@ -911,6 +985,9 @@ export async function auditLiveApp({
       cardPillOverflowCheck,
       cardPillDumpCheck,
       middleDotWallCheck,
+      duplicatePrimaryCtaCheck,
+      wrappedFilterChipsCheck,
+      viewerReadonlyCheck,
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,

@@ -98,101 +98,41 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
     window.scrollTo({ top: 0 });
   }
 
+  let canWrite = false;
+  let canDelete = false;
+  let canPreviewRoles = false;
+
+  function computeEffectivePermissions() {
+    const serverRole = String(bootstrap?.principal?.role || 'viewer').toLowerCase();
+    const isPublicGuest = bootstrap?.principal?.mode === 'public_readonly';
+    canPreviewRoles = !isPublicGuest && ['owner', 'admin'].includes(serverRole);
+    const activeRole = canPreviewRoles ? currentRole : serverRole;
+    canWrite = !isPublicGuest && ['owner', 'admin', 'operator', 'drafter', 'publisher'].includes(activeRole);
+    canDelete = !isPublicGuest && ['owner', 'admin', 'operator'].includes(activeRole);
+
+    const rolePreviewSection = document.getElementById('rolePreviewSection');
+    if (rolePreviewSection) rolePreviewSection.classList.toggle('hidden', !canPreviewRoles);
+    return activeRole;
+  }
+
   function syncRoleButtons() {
+    const effectiveRole = computeEffectivePermissions();
     document.querySelectorAll('[data-set-role]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.setRole === currentRole);
+      b.classList.toggle('active', b.dataset.setRole === effectiveRole);
     });
     const rolePill = document.getElementById('roleStatusPill');
     if (rolePill) {
-      const label = currentRole.charAt(0).toUpperCase() + currentRole.slice(1);
+      const label = bootstrap?.principal?.mode === 'public_readonly'
+        ? 'Guest'
+        : effectiveRole.charAt(0).toUpperCase() + effectiveRole.slice(1);
       rolePill.textContent = label;
+      rolePill.className = `status-pill ${bootstrap?.principal?.mode === 'public_readonly' ? 'status-neutral' : 'status-ok'}`;
     }
   }
 
   function renderModeControls() {
-    const host = document.getElementById('workspaceModeCard');
-    if (!host) return;
-    const isSignedOut = currentMode === 'signed_out';
-    const isCloud = currentMode === 'cloud';
-    const modeLabel = isCloud ? 'Cloud' : isSignedOut ? 'Signed Out' : 'Local';
-
-    host.textContent = '';
-    const head = document.createElement('div');
-    head.className = 'fw-row';
-    const h2 = document.createElement('h2');
-    h2.textContent = 'Workspace Mode';
-    const pill = document.createElement('span');
-    pill.className = `status-pill ${isCloud ? 'status-ok' : isSignedOut ? 'status-neutral' : 'status-warn'}`;
-    pill.textContent = modeLabel;
-    head.append(h2, pill);
-    host.appendChild(head);
-
-    const desc = document.createElement('p');
-    desc.className = 'muted';
-    desc.textContent = isCloud
-      ? 'Connected to AgentMine Cloud. Switch to Local anytime without losing saved records.'
-      : isSignedOut
-        ? 'Sign in with your AgentMine Account to sync across devices.'
-        : 'Running in Local Mode on this host. All data stays private on your machine.';
-    host.appendChild(desc);
-
-    const actions = document.createElement('div');
-    actions.className = 'fw-row';
-    if (isSignedOut) {
-      const signInBtn = document.createElement('button');
-      signInBtn.type = 'button';
-      signInBtn.className = 'fw-btn fw-btn-primary';
-      signInBtn.textContent = 'Sign In';
-      signInBtn.addEventListener('click', () => {
-        currentMode = 'cloud';
-        try { localStorage.setItem(MODE_KEY, currentMode); } catch {}
-        renderModeControls();
-        showToast('Signed in (Cloud)');
-      });
-      actions.appendChild(signInBtn);
-
-      const adv = document.createElement('details');
-      adv.className = 'fw-details';
-      const sum = document.createElement('summary');
-      sum.textContent = 'Advanced';
-      const localBtn = document.createElement('button');
-      localBtn.type = 'button';
-      localBtn.className = 'fw-btn';
-      localBtn.style.marginTop = '8px';
-      localBtn.textContent = 'Use Local Mode';
-      localBtn.addEventListener('click', () => {
-        currentMode = 'local';
-        try { localStorage.setItem(MODE_KEY, currentMode); } catch {}
-        renderModeControls();
-        showToast('Switched to Local');
-      });
-      adv.append(sum, localBtn);
-      host.append(actions, adv);
-    } else {
-      const toggleBtn = document.createElement('button');
-      toggleBtn.type = 'button';
-      toggleBtn.className = 'fw-btn';
-      toggleBtn.textContent = isCloud ? 'Switch Mode: Local' : 'Switch Mode: Cloud';
-      toggleBtn.addEventListener('click', () => {
-        currentMode = isCloud ? 'local' : 'cloud';
-        try { localStorage.setItem(MODE_KEY, currentMode); } catch {}
-        renderModeControls();
-        showToast(`Mode: ${currentMode === 'cloud' ? 'Cloud' : 'Local'}`);
-      });
-
-      const signOutBtn = document.createElement('button');
-      signOutBtn.type = 'button';
-      signOutBtn.className = 'fw-btn fw-btn-danger';
-      signOutBtn.textContent = 'Sign Out';
-      signOutBtn.addEventListener('click', () => {
-        currentMode = 'signed_out';
-        try { localStorage.setItem(MODE_KEY, currentMode); } catch {}
-        renderModeControls();
-        showToast('Signed out');
-      });
-      actions.append(toggleBtn, signOutBtn);
-      host.appendChild(actions);
-    }
+    // Unified into renderAdminAuthCard() — single honest Account & Access card with zero duplicate Sign In buttons.
+    renderAdminAuthCard();
   }
 
   async function refreshCollection(colSpec) {
@@ -218,56 +158,62 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
       quickFilters: colSpec.quickFilters || [],
       searchPlaceholder: colSpec.searchPlaceholder || `Search ${colSpec.label || colSpec.name}...`,
       exportPrefix: `${slug}-${colSpec.name}`,
-      crud: {
-        addLabel: colSpec.addLabel || '+ Add',
-        entityLabel: colSpec.singularLabel || colSpec.label || 'Record',
-        canUndo: Boolean(canUndo),
-        onCreate: async (values) => {
-          await api(`/api/collections/${encodeURIComponent(colSpec.name)}`, { method: 'POST', body: values });
-          await refreshCollection(colSpec);
-          await refreshTelemetryAndAudit();
-          showToast('Record added');
-        },
-        onUpdate: async (row, patch) => {
-          await api(`/api/collections/${encodeURIComponent(colSpec.name)}/${encodeURIComponent(row.id)}`, { method: 'PATCH', body: patch });
-          await refreshCollection(colSpec);
-          await refreshTelemetryAndAudit();
-          showToast('Record updated');
-        },
-        onDelete: async (row) => {
-          await api(`/api/collections/${encodeURIComponent(colSpec.name)}/${encodeURIComponent(row.id)}`, { method: 'DELETE' });
-          await refreshCollection(colSpec);
-          await refreshTelemetryAndAudit();
-          showToast('Record deleted');
-        },
-        onBulkUpdate: async (rows, patch) => {
-          await api(`/api/collections/${encodeURIComponent(colSpec.name)}/bulk`, {
-            method: 'POST',
-            body: { action: 'update', ids: rows.map((r) => r.id), patch },
-          });
-          await refreshCollection(colSpec);
-          await refreshTelemetryAndAudit();
-          showToast(`Updated ${rows.length} records`);
-        },
-        onBulkDelete: async (rows) => {
-          await api(`/api/collections/${encodeURIComponent(colSpec.name)}/bulk`, {
-            method: 'POST',
-            body: { action: 'delete', ids: rows.map((r) => r.id) },
-          });
-          await refreshCollection(colSpec);
-          await refreshTelemetryAndAudit();
-          showToast(`Deleted ${rows.length} records`);
-        },
-        onUndo: async () => {
-          const r = await api(`/api/collections/${encodeURIComponent(colSpec.name)}/undo`, { method: 'POST' });
-          await refreshCollection(colSpec);
-          await refreshTelemetryAndAudit();
-          showToast(r.undone ? 'Change undone' : 'Nothing to undo');
-        },
-        onAiAutofill: colSpec.aiAutofillDefaults
-          ? async () => colSpec.aiAutofillDefaults
-          : undefined,
-      },
+      crud: canWrite
+        ? {
+            addLabel: colSpec.addLabel || '+ Add',
+            entityLabel: colSpec.singularLabel || colSpec.label || 'Record',
+            canUndo: Boolean(canUndo),
+            onCreate: async (values) => {
+              await api(`/api/collections/${encodeURIComponent(colSpec.name)}`, { method: 'POST', body: values });
+              await refreshCollection(colSpec);
+              await refreshTelemetryAndAudit();
+              showToast('Record added');
+            },
+            onUpdate: async (row, patch) => {
+              await api(`/api/collections/${encodeURIComponent(colSpec.name)}/${encodeURIComponent(row.id)}`, { method: 'PATCH', body: patch });
+              await refreshCollection(colSpec);
+              await refreshTelemetryAndAudit();
+              showToast('Record updated');
+            },
+            onDelete: canDelete
+              ? async (row) => {
+                  await api(`/api/collections/${encodeURIComponent(colSpec.name)}/${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+                  await refreshCollection(colSpec);
+                  await refreshTelemetryAndAudit();
+                  showToast('Record deleted');
+                }
+              : undefined,
+            onBulkUpdate: async (rows, patch) => {
+              await api(`/api/collections/${encodeURIComponent(colSpec.name)}/bulk`, {
+                method: 'POST',
+                body: { action: 'update', ids: rows.map((r) => r.id), patch },
+              });
+              await refreshCollection(colSpec);
+              await refreshTelemetryAndAudit();
+              showToast(`Updated ${rows.length} records`);
+            },
+            onBulkDelete: canDelete
+              ? async (rows) => {
+                  await api(`/api/collections/${encodeURIComponent(colSpec.name)}/bulk`, {
+                    method: 'POST',
+                    body: { action: 'delete', ids: rows.map((r) => r.id) },
+                  });
+                  await refreshCollection(colSpec);
+                  await refreshTelemetryAndAudit();
+                  showToast(`Deleted ${rows.length} records`);
+                }
+              : undefined,
+            onUndo: async () => {
+              const r = await api(`/api/collections/${encodeURIComponent(colSpec.name)}/undo`, { method: 'POST' });
+              await refreshCollection(colSpec);
+              await refreshTelemetryAndAudit();
+              showToast(r.undone ? 'Change undone' : 'Nothing to undo');
+            },
+            onAiAutofill: colSpec.aiAutofillDefaults
+              ? async () => colSpec.aiAutofillDefaults
+              : undefined,
+          }
+        : undefined,
     });
     grids.set(colSpec.name, grid);
   }
@@ -326,40 +272,44 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
           { key: 'riskLevel', label: 'Risk', type: 'enum', options: ['autonomous', 'confirm'], defaultValue: 'autonomous' },
           { key: 'metrics', label: 'Tracked Metrics', type: 'text', defaultValue: 'views, likes, replies' },
         ],
-        crud: {
-          addLabel: '+ Add Site',
-          entityLabel: 'Site Adapter',
-          onCreate: async (vals) => {
-            const id = vals.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || `site_${Date.now()}`;
-            await api('/api/intelligence/adapters', {
-              method: 'POST',
-              body: {
-                id,
-                name: vals.name,
-                domains: String(vals.domains || '').split(',').map((d) => d.trim()).filter(Boolean),
-                entityType: vals.entityType,
-                riskLevel: vals.riskLevel,
-                trackedMetrics: String(vals.metrics || '').split(',').map((m) => m.trim()).filter(Boolean),
+        crud: canWrite
+          ? {
+              addLabel: '+ Add Site',
+              entityLabel: 'Site Adapter',
+              onCreate: async (vals) => {
+                const id = vals.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || `site_${Date.now()}`;
+                await api('/api/intelligence/adapters', {
+                  method: 'POST',
+                  body: {
+                    id,
+                    name: vals.name,
+                    domains: String(vals.domains || '').split(',').map((d) => d.trim()).filter(Boolean),
+                    entityType: vals.entityType,
+                    riskLevel: vals.riskLevel,
+                    trackedMetrics: String(vals.metrics || '').split(',').map((m) => m.trim()).filter(Boolean),
+                  },
+                });
+                const fresh = await api('/api/intelligence/overview');
+                renderSiteIntelligence(fresh);
+                showToast('Site adapter added');
               },
-            });
-            const fresh = await api('/api/intelligence/overview');
-            renderSiteIntelligence(fresh);
-            showToast('Site adapter added');
-          },
-          onDelete: async (row) => {
-            await api(`/api/intelligence/adapters/${encodeURIComponent(row.id)}`, { method: 'DELETE' });
-            const fresh = await api('/api/intelligence/overview');
-            renderSiteIntelligence(fresh);
-            showToast('Site adapter removed');
-          },
-          onAiAutofill: async () => ({
-            name: 'Substack',
-            domains: 'substack.com',
-            entityType: 'post',
-            riskLevel: 'autonomous',
-            metrics: 'views, likes, replies, restacks',
-          }),
-        },
+              onDelete: canDelete
+                ? async (row) => {
+                    await api(`/api/intelligence/adapters/${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+                    const fresh = await api('/api/intelligence/overview');
+                    renderSiteIntelligence(fresh);
+                    showToast('Site adapter removed');
+                  }
+                : undefined,
+              onAiAutofill: async () => ({
+                name: 'Substack',
+                domains: 'substack.com',
+                entityType: 'post',
+                riskLevel: 'autonomous',
+                metrics: 'views, likes, replies, restacks',
+              }),
+            }
+          : undefined,
       });
     }
 
@@ -442,36 +392,38 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
           }
           card.appendChild(kv);
 
-          const actions = document.createElement('div');
-          actions.className = 'ag-row-actions';
-          const safeZone = document.createElement('div');
-          safeZone.className = 'ag-row-actions-safe';
-          const snapBtn = document.createElement('button');
-          snapBtn.type = 'button';
-          snapBtn.className = 'ag-btn ag-btn-primary';
-          snapBtn.textContent = '+ Record Snapshot';
-          snapBtn.addEventListener('click', async () => {
-            snapBtn.disabled = true;
-            try {
-              const cur = e.latestMetrics || {};
-              const nextMetrics = { ...cur };
-              if (nextMetrics.views !== undefined) nextMetrics.views = Math.round(nextMetrics.views * 1.18 + 250);
-              if (nextMetrics.likes !== undefined) nextMetrics.likes = Math.round(nextMetrics.likes * 1.15 + 18);
-              if (nextMetrics.stars !== undefined) nextMetrics.stars = Math.round(nextMetrics.stars + 14);
-              await api('/api/intelligence/series', {
-                method: 'POST',
-                body: { entityId: e.id, platform: e.platform, entityType: e.entityType, metrics: nextMetrics },
-              });
-              const fresh = await api('/api/intelligence/overview');
-              renderSiteIntelligence(fresh);
-              showToast('Snapshot recorded');
-            } finally {
-              snapBtn.disabled = false;
-            }
-          });
-          safeZone.appendChild(snapBtn);
-          actions.appendChild(safeZone);
-          card.appendChild(actions);
+          if (canWrite) {
+            const actions = document.createElement('div');
+            actions.className = 'ag-row-actions';
+            const safeZone = document.createElement('div');
+            safeZone.className = 'ag-row-actions-safe';
+            const snapBtn = document.createElement('button');
+            snapBtn.type = 'button';
+            snapBtn.className = 'ag-btn ag-btn-primary';
+            snapBtn.textContent = '+ Record Snapshot';
+            snapBtn.addEventListener('click', async () => {
+              snapBtn.disabled = true;
+              try {
+                const cur = e.latestMetrics || {};
+                const nextMetrics = { ...cur };
+                if (nextMetrics.views !== undefined) nextMetrics.views = Math.round(nextMetrics.views * 1.18 + 250);
+                if (nextMetrics.likes !== undefined) nextMetrics.likes = Math.round(nextMetrics.likes * 1.15 + 18);
+                if (nextMetrics.stars !== undefined) nextMetrics.stars = Math.round(nextMetrics.stars + 14);
+                await api('/api/intelligence/series', {
+                  method: 'POST',
+                  body: { entityId: e.id, platform: e.platform, entityType: e.entityType, metrics: nextMetrics },
+                });
+                const fresh = await api('/api/intelligence/overview');
+                renderSiteIntelligence(fresh);
+                showToast('Snapshot recorded');
+              } finally {
+                snapBtn.disabled = false;
+              }
+            });
+            safeZone.appendChild(snapBtn);
+            actions.appendChild(safeZone);
+            card.appendChild(actions);
+          }
           return card;
         },
       });
@@ -611,43 +563,62 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
       host.appendChild(pubRow);
     }
 
-    if (isSiteLocal && bootstrap.principal?.mode === 'public_readonly') {
-      const authForm = document.createElement('div');
-      authForm.className = 'fw-stack';
-      const emailInp = document.createElement('input');
-      emailInp.className = 'fw-input';
-      emailInp.type = 'email';
-      emailInp.placeholder = 'you@example.com';
-      emailInp.setAttribute('aria-label', 'Email address');
-      const passInp = document.createElement('input');
-      passInp.className = 'fw-input';
-      passInp.type = 'password';
-      passInp.placeholder = 'Password (min 8 chars)';
-      passInp.setAttribute('aria-label', 'Password');
-      const btnRow = document.createElement('div');
-      btnRow.className = 'fw-row';
-      const signInBtn = document.createElement('button');
-      signInBtn.type = 'button';
-      signInBtn.className = 'fw-btn fw-btn-primary';
-      signInBtn.textContent = 'Sign In';
-      const regBtn = document.createElement('button');
-      regBtn.type = 'button';
-      regBtn.className = 'fw-btn';
-      regBtn.textContent = 'Create Account';
-      const doSiteAuth = async (endpoint) => {
-        try {
-          await api(endpoint, { method: 'POST', body: { email: emailInp.value, password: passInp.value } });
-          showToast('Signed in');
-          window.location.reload();
-        } catch (err) {
-          showToast(err.message);
-        }
-      };
-      signInBtn.addEventListener('click', () => doSiteAuth('/api/site-auth/login'));
-      regBtn.addEventListener('click', () => doSiteAuth('/api/site-auth/register'));
-      btnRow.append(signInBtn, regBtn);
-      authForm.append(emailInp, passInp, btnRow);
-      host.appendChild(authForm);
+    if (bootstrap.principal?.mode === 'public_readonly') {
+      if (isSiteLocal) {
+        const authForm = document.createElement('div');
+        authForm.className = 'fw-stack';
+        const emailInp = document.createElement('input');
+        emailInp.className = 'fw-input';
+        emailInp.type = 'email';
+        emailInp.placeholder = 'you@example.com';
+        emailInp.setAttribute('aria-label', 'Email address');
+        const passInp = document.createElement('input');
+        passInp.className = 'fw-input';
+        passInp.type = 'password';
+        passInp.placeholder = 'Password (min 8 chars)';
+        passInp.setAttribute('aria-label', 'Password');
+        const btnRow = document.createElement('div');
+        btnRow.className = 'fw-row';
+        const signInBtn = document.createElement('button');
+        signInBtn.type = 'button';
+        signInBtn.className = 'fw-btn fw-btn-primary';
+        signInBtn.textContent = 'Sign In';
+        const regBtn = document.createElement('button');
+        regBtn.type = 'button';
+        regBtn.className = 'fw-btn';
+        regBtn.textContent = 'Create Account';
+        const doSiteAuth = async (endpoint) => {
+          try {
+            await api(endpoint, { method: 'POST', body: { email: emailInp.value, password: passInp.value } });
+            showToast('Signed in');
+            window.location.reload();
+          } catch (err) {
+            showToast(err.message);
+          }
+        };
+        signInBtn.addEventListener('click', () => doSiteAuth('/api/site-auth/login'));
+        regBtn.addEventListener('click', () => doSiteAuth('/api/site-auth/register'));
+        btnRow.append(signInBtn, regBtn);
+        authForm.append(emailInp, passInp, btnRow);
+        host.appendChild(authForm);
+      } else {
+        const ssoLink = document.createElement('a');
+        ssoLink.href = bootstrap.principal?.loginUrl || 'https://auth.agentmine.org/login';
+        ssoLink.className = 'fw-btn fw-btn-primary';
+        ssoLink.style.textDecoration = 'none';
+        ssoLink.textContent = 'Sign in with AgentMine';
+        host.appendChild(ssoLink);
+      }
+    } else if (bootstrap.principal?.mode === 'site_local') {
+      const signOutBtn = document.createElement('button');
+      signOutBtn.type = 'button';
+      signOutBtn.className = 'fw-btn fw-btn-danger';
+      signOutBtn.textContent = 'Sign Out';
+      signOutBtn.addEventListener('click', async () => {
+        await api('/api/site-auth/logout', { method: 'POST' });
+        window.location.reload();
+      });
+      host.appendChild(signOutBtn);
     }
   }
 
@@ -804,9 +775,17 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
   document.querySelectorAll('[data-intel-sub]').forEach((b) => b.addEventListener('click', () => switchSub('intel', b.dataset.intelSub)));
   document.querySelectorAll('[data-set-role]').forEach((b) => {
     b.addEventListener('click', () => {
+      if (!canPreviewRoles) return;
       currentRole = b.dataset.setRole;
       try { localStorage.setItem(ROLE_KEY, currentRole); } catch {}
       syncRoleButtons();
+      if (bootstrap) {
+        for (const colSpec of bootstrap.collections || []) {
+          mountCollectionGrid(colSpec, bootstrap.initialData?.[colSpec.name] || [], bootstrap.canUndo?.[colSpec.name]);
+        }
+        if (bootstrap.siteIntelligence) renderSiteIntelligence(bootstrap.siteIntelligence);
+        renderAdminAuthCard();
+      }
       showToast(`Previewing as ${currentRole}`);
     });
   });
@@ -848,6 +827,7 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
     const data = await res.json().catch(() => ({ ok: false }));
     if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
     bootstrap = data;
+    syncRoleButtons();
   } catch (err) {
     showToast(err?.message || 'Could not load workspace');
     return;

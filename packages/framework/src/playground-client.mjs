@@ -142,21 +142,22 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
       getRowId: (r) => r.id,
       pageSizes: [6, 12, 25],
       defaultPageSize: 6,
-      defaultSorts: [{ key: 'sourceLoc', dir: 'desc' }],
-      searchPlaceholder: 'Search 23 packages, APIs, descriptions...',
+      defaultSorts: [{ key: 'priority', dir: 'asc' }],
+      searchPlaceholder: 'Search 23 packages, APIs, features...',
       quickFilters: [
         { key: 'category', value: '', label: 'All (23)' },
-        { key: 'category', value: 'Core Framework', label: 'Framework' },
+        { key: 'category', value: 'Core Framework', label: 'Core' },
         { key: 'category', value: 'Auth & Security', label: 'Security' },
-        { key: 'category', value: '3-Layer AI', label: '3-Layer AI' },
+        { key: 'category', value: '3-Layer AI', label: 'AI' },
+        { key: 'category', value: 'Data & CRUD', label: 'Data' },
         { key: 'category', value: 'Browser & Intel', label: 'Browser' },
       ],
       columns: [
         { key: 'name', label: 'Package', type: 'text' },
         { key: 'category', label: 'Category', type: 'enum', options: categories, groupable: true },
-        { key: 'sourceLoc', label: 'LOC', type: 'number' },
+        { key: 'runtime', label: 'Runtime', type: 'text' },
+        { key: 'priority', label: 'Order', type: 'number' },
         { key: 'testCount', label: 'Tests', type: 'number' },
-        { key: 'exportCount', label: 'Exports', type: 'number' },
       ],
       renderRow: (pkg) => {
         const card = el('div', 'series-card');
@@ -165,21 +166,25 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
         const head = el('div', 'fw-row');
         head.append(
           el('strong', '', pkg.name),
-          el('span', 'status-pill status-ok', `${pkg.testCount} tests`)
+          el('span', 'status-pill status-ok', 'Verified')
         );
         card.appendChild(head);
 
         card.appendChild(el('p', 'muted', pkg.description));
 
+        if (pkg.importSnippet) {
+          card.appendChild(el('div', 'fw-import-line', pkg.importSnippet));
+        }
+
         const kv = el('dl', 'ag-kv-grid');
-        for (const [kLabel, kVal, isNum] of [
-          ['Category', pkg.category, false],
-          ['Layer', 'L1 ($0)', false],
-          ['Source Size', `${pkg.sourceLoc} LOC`, true],
-          ['Public APIs', `${pkg.exportCount} ${pkg.exportCount === 1 ? 'export' : 'exports'}`, true],
+        for (const [kLabel, kVal] of [
+          ['Category', pkg.category],
+          ['Runtime', pkg.runtime || 'Node'],
+          ['Interactive Demo', pkg.labLabel || 'Playground'],
+          ['Quality Gate', `${pkg.testCount} tests + runnable example`],
         ]) {
           const item = el('div', 'ag-kv-item');
-          item.append(el('dt', 'ag-kv-label', kLabel), el('dd', `ag-kv-value${isNum ? ' ag-kv-num' : ''}`, kVal));
+          item.append(el('dt', 'ag-kv-label', kLabel), el('dd', 'ag-kv-value', kVal));
           kv.appendChild(item);
         }
         card.appendChild(kv);

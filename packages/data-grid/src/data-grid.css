@@ -110,11 +110,19 @@
 
 .ag-pills {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.ag-pills::-webkit-scrollbar {
+  display: none;
 }
 
 .ag-pill {
+  flex-shrink: 0;
+  white-space: nowrap;
   border: 1px solid var(--border, #2f3336);
   background: var(--surface-2, #16181c);
   color: var(--muted, #8b949e);
@@ -227,6 +235,14 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+@media (min-width: 780px) {
+  .ag-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 10px;
+  }
 }
 
 .ag-default-row {
