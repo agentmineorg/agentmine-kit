@@ -3,7 +3,7 @@
 > Zero-dependency Layer-1 SQL-for-humans data engine & progressive-disclosure UI for tables and mobile card lists: universal search, typed column filters, multi-column sort, group-by aggregates, configurable pagination, bulk actions, and CSV/JSON export.
 
 - **Layer:** `L1 ($0 tokens)` · **Zero external runtime dependencies**
-- **Source:** 4 file(s), 2134 LOC · **Tests:** 1 test suite(s), 100 LOC
+- **Source:** 4 file(s), 2379 LOC · **Tests:** 2 test suite(s), 134 LOC
 - **Entry:** `./src/index.mjs`
 
 ## Quick Start (Runnable Example)

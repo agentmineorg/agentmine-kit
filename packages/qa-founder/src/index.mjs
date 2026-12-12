@@ -299,6 +299,22 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.authIdentityAndSignoutCheck) {
+    add(
+      'auth_identity_and_signout_complete',
+      Boolean(metrics.authIdentityAndSignoutCheck.ok),
+      String(metrics.authIdentityAndSignoutCheck.detail || '')
+    );
+  }
+
+  if (metrics.apiKeysHygieneCheck) {
+    add(
+      'api_keys_hygiene_and_controls',
+      Boolean(metrics.apiKeysHygieneCheck.ok),
+      String(metrics.apiKeysHygieneCheck.detail || '')
+    );
+  }
+
   if (typeof metrics.maxTabSwitchMs === 'number') {
     add(
       'instant_tab_transitions_under_250ms',
@@ -694,8 +710,8 @@ export async function auditLiveApp({
         /\bAES-256-GCM\b/i,
         /\bTime-Series Metrics\b/i,
         /\b\(Live API\)\b/i,
-        /\bundefined\b/,
-        /\bNaN\b/,
+        /\bundefined(?:ms)?\b/,
+        /\bNaN(?:ms)?\b/,
         /\[object Object\]/,
       ];
       const hits = JARGON_PATTERNS.map((re) => visibleText.match(re)?.[0]).filter(Boolean);
@@ -946,7 +962,7 @@ export async function auditLiveApp({
 
     const viewerReadonlyCheck = await page.evaluate(() => {
       const roleText = (document.getElementById('roleStatusPill')?.textContent || '').trim().toLowerCase();
-      if (roleText !== 'viewer' && roleText !== 'guest') {
+      if (roleText !== 'viewer' && roleText !== 'guest' && roleText !== 'sign in') {
         return { ok: true, detail: `role=${roleText || 'active'} (write controls allowed)` };
       }
       const leaked = [];
@@ -957,6 +973,50 @@ export async function auditLiveApp({
       return {
         ok: leaked.length === 0,
         detail: leaked.length === 0 ? `role=${roleText}: zero leaked write/delete controls` : `read-only role "${roleText}" exposes write controls: ${leaked.slice(0, 4).join(', ')}`,
+      };
+    });
+
+    const authIdentityAndSignoutCheck = await page.evaluate(() => {
+      const card = document.getElementById('adminAuthCard');
+      if (!card || !card.textContent.trim()) return null;
+      const rolePillText = (document.getElementById('roleStatusPill')?.textContent || '').trim().toLowerCase();
+      const txt = card.textContent || '';
+      const isSignedOut = rolePillText === 'sign in' || rolePillText === 'guest';
+      if (isSignedOut) {
+        const contradictory = /signed-in role\s*:?\s*viewer/i.test(txt);
+        return {
+          ok: !contradictory,
+          detail: contradictory
+            ? 'Signed-out view contradicts itself with "Signed-In Role: viewer"'
+            : 'Signed-out card honestly displays Signed Out status',
+        };
+      }
+      const hasIdentity = /signed in as/i.test(txt);
+      const hasSignOutBtn = Boolean(
+        card.querySelector('#signOutBtn') ||
+        [...card.querySelectorAll('button')].some((b) => /^sign out$/i.test((b.textContent || '').trim()))
+      );
+      return {
+        ok: hasIdentity && hasSignOutBtn,
+        detail: hasIdentity && hasSignOutBtn
+          ? 'Authenticated auth card shows explicit identity and Sign Out button'
+          : `Authenticated auth card missing: ${!hasIdentity ? 'Signed In As identity ' : ''}${!hasSignOutBtn ? 'Sign Out button' : ''}`.trim(),
+      };
+    });
+
+    const apiKeysHygieneCheck = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('[data-key-row]')];
+      if (rows.length === 0) return null;
+      const dupes = [];
+      for (const r of rows) {
+        const matches = (r.textContent || '').match(/\bNot set\b/gi) || [];
+        if (matches.length >= 2) dupes.push(r.getAttribute('data-key-row') || 'row');
+      }
+      return {
+        ok: dupes.length === 0,
+        detail: dupes.length === 0
+          ? `checked=${rows.length} provider cards, zero duplicate Not set labels`
+          : `Duplicate "Not set" text in key cards: ${dupes.join(', ')}`,
       };
     });
 
@@ -988,6 +1048,8 @@ export async function auditLiveApp({
       duplicatePrimaryCtaCheck,
       wrappedFilterChipsCheck,
       viewerReadonlyCheck,
+      ...(authIdentityAndSignoutCheck ? { authIdentityAndSignoutCheck } : {}),
+      ...(apiKeysHygieneCheck ? { apiKeysHygieneCheck } : {}),
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,

@@ -3,7 +3,7 @@
 > Declarative Layer-1 ($0) Browser Extension Site Customization, Multi-Platform ARIA/DOM Extraction, Obstacle Guard, Nuance Analyzer, and Time-Series Entity Velocity Tracker.
 
 - **Layer:** `L1 ($0 tokens)` · **Zero external runtime dependencies**
-- **Source:** 1 file(s), 661 LOC · **Tests:** 2 test suite(s), 148 LOC
+- **Source:** 1 file(s), 663 LOC · **Tests:** 2 test suite(s), 148 LOC
 - **Entry:** `./src/index.mjs`
 
 ## Quick Start (Runnable Example)

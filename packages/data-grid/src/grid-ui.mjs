@@ -90,6 +90,8 @@ export function createDataGrid(container, config = {}) {
     filters: {},
     sorts: Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : [],
     groupBy: config.defaultGroupBy || '',
+    viewMode: config.defaultViewMode || 'cards', // 'cards' | 'table'
+    visibleCols: new Set(columns.filter((c) => !c.hiddenByDefault).map((c) => c.key)),
     page: 1,
     pageSize: Number(config.defaultPageSize) || pageSizes[0],
     drawerOpen: false,
@@ -398,6 +400,17 @@ export function createDataGrid(container, config = {}) {
       render();
     });
     toolbar.appendChild(drawerBtn);
+
+    const viewToggleBtn = document.createElement('button');
+    viewToggleBtn.type = 'button';
+    viewToggleBtn.className = 'ag-btn ag-view-toggle';
+    viewToggleBtn.textContent = state.viewMode === 'table' ? 'Cards' : 'Table';
+    viewToggleBtn.title = 'Switch between Card Grid and SQL Table view';
+    viewToggleBtn.addEventListener('click', () => {
+      state.viewMode = state.viewMode === 'table' ? 'cards' : 'table';
+      render();
+    });
+    toolbar.appendChild(viewToggleBtn);
 
     if (crud?.onCreate) {
       const addBtn = document.createElement('button');
@@ -708,15 +721,49 @@ export function createDataGrid(container, config = {}) {
         }
         gSel.addEventListener('change', () => {
           state.groupBy = gSel.value;
+          state.page = 1;
           renderDynamicSlots();
         });
         grpWrap.append(gLbl, gSel);
         drawer.appendChild(grpWrap);
       }
 
+      // 3b. SELECT — Column Visibility Picker
+      if (columns.length > 1) {
+        const colSec = document.createElement('div');
+        colSec.className = 'ag-select-cols';
+        colSec.setAttribute('data-select-columns', 'true');
+        const colTitle = document.createElement('div');
+        colTitle.className = 'ag-drawer-title';
+        colTitle.textContent = 'Visible Columns (SELECT)';
+        const colWrap = document.createElement('div');
+        colWrap.className = 'ag-col-checks';
+        for (const c of columns) {
+          const lbl = document.createElement('label');
+          lbl.className = 'ag-col-check';
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.className = 'ag-chk';
+          cb.checked = state.visibleCols.has(c.key);
+          cb.addEventListener('change', () => {
+            if (cb.checked) state.visibleCols.add(c.key);
+            else if (state.visibleCols.size > 1) state.visibleCols.delete(c.key);
+            else cb.checked = true;
+            renderDynamicSlots();
+          });
+          const sp = document.createElement('span');
+          sp.textContent = c.label || c.key;
+          lbl.append(cb, sp);
+          colWrap.appendChild(lbl);
+        }
+        colSec.append(colTitle, colWrap);
+        drawer.appendChild(colSec);
+      }
+
       // 4. Export & Reset
       const drawerFooter = document.createElement('div');
       drawerFooter.className = 'ag-drawer-actions';
+      const activeExportCols = () => columns.filter((c) => state.visibleCols.has(c.key));
       const csvBtn = document.createElement('button');
       csvBtn.type = 'button';
       csvBtn.className = 'ag-btn';
@@ -725,7 +772,7 @@ export function createDataGrid(container, config = {}) {
         const rowsToExport = state.selectedIds.size > 0
           ? lastResult.filteredRows.filter((r, i) => state.selectedIds.has(getRowId(r, i)))
           : lastResult.filteredRows;
-        triggerDownload(`${state.exportPrefix}.csv`, exportToCsv(rowsToExport, columns), 'text/csv;charset=utf-8');
+        triggerDownload(`${state.exportPrefix}.csv`, exportToCsv(rowsToExport, activeExportCols()), 'text/csv;charset=utf-8');
       });
 
       const jsonBtn = document.createElement('button');
@@ -736,7 +783,7 @@ export function createDataGrid(container, config = {}) {
         const rowsToExport = state.selectedIds.size > 0
           ? lastResult.filteredRows.filter((r, i) => state.selectedIds.has(getRowId(r, i)))
           : lastResult.filteredRows;
-        triggerDownload(`${state.exportPrefix}.json`, exportToJson(rowsToExport, columns), 'application/json;charset=utf-8');
+        triggerDownload(`${state.exportPrefix}.json`, exportToJson(rowsToExport, activeExportCols()), 'application/json;charset=utf-8');
       });
 
       const resetBtn = document.createElement('button');
@@ -748,6 +795,7 @@ export function createDataGrid(container, config = {}) {
         state.filters = {};
         state.sorts = Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : [];
         state.groupBy = '';
+        state.visibleCols = new Set(columns.filter((c) => !c.hiddenByDefault).map((c) => c.key));
         state.page = 1;
         state.selectedIds.clear();
         state.confirmingActionIdx = null;
@@ -1023,6 +1071,7 @@ export function createDataGrid(container, config = {}) {
               selectable,
               toggleSelect,
               showCheckbox: hasBulkControls && selectable,
+              visibleCols: state.visibleCols,
               openEdit: () => openCrudModal(row),
             });
           }
@@ -1051,10 +1100,10 @@ export function createDataGrid(container, config = {}) {
           const kvGrid = document.createElement('dl');
           kvGrid.className = 'ag-kv-grid';
           for (const col of columns) {
-            if (col === primaryCol || col.hideInMeta) continue;
+            if (col === primaryCol || col.hideInMeta || !state.visibleCols.has(col.key)) continue;
             const rawVal = row[col.key];
             if (rawVal === null || rawVal === undefined || String(rawVal).trim() === '') continue;
-            let formatted = String(rawVal);
+            let formatted = Array.isArray(rawVal) ? rawVal.join(', ') : String(rawVal);
             if (col.type === 'enum' && Array.isArray(col.options)) {
               const hit = col.options.find((o) => String(typeof o === 'object' ? o.value : o) === formatted);
               if (hit && typeof hit === 'object' && hit.label) formatted = hit.label;
@@ -1065,8 +1114,7 @@ export function createDataGrid(container, config = {}) {
               }
             }
             const item = document.createElement('div');
-            const isWide = formatted.length > 26 || formatted.includes(',');
-            item.className = `ag-kv-item${isWide ? ' ag-kv-wide' : ''}`;
+            item.className = `ag-kv-item${col.wide ? ' ag-kv-wide' : ''}`;
 
             const dt = document.createElement('dt');
             dt.className = 'ag-kv-label';
@@ -1151,21 +1199,107 @@ export function createDataGrid(container, config = {}) {
           return card;
         };
 
+        const renderSqlTable = (rowsToShow) => {
+          const visCols = columns.filter((c) => state.visibleCols.has(c.key));
+          const wrap = document.createElement('div');
+          wrap.className = 'ag-table-wrap';
+          const tbl = document.createElement('table');
+          tbl.className = 'ag-sql-table';
+          const thead = document.createElement('thead');
+          const trH = document.createElement('tr');
+          for (const col of visCols) {
+            const th = document.createElement('th');
+            const activeSort = state.sorts.find((s) => s.key === col.key);
+            const sortBtn = document.createElement('button');
+            sortBtn.type = 'button';
+            sortBtn.className = 'ag-th-sort';
+            sortBtn.textContent = `${col.label || col.key}${activeSort ? (activeSort.dir === 'desc' ? ' ↓' : ' ↑') : ''}`;
+            sortBtn.addEventListener('click', () => {
+              const cur = state.sorts[0];
+              const nextDir = cur && cur.key === col.key && cur.dir === 'asc' ? 'desc' : 'asc';
+              state.sorts = [{ key: col.key, dir: nextDir }];
+              state.page = 1;
+              if (state.serverMode) emitQuery(true);
+              render();
+            });
+            th.appendChild(sortBtn);
+            trH.appendChild(th);
+          }
+          thead.appendChild(trH);
+          const tbody = document.createElement('tbody');
+          for (const row of rowsToShow) {
+            const tr = document.createElement('tr');
+            for (const col of visCols) {
+              const td = document.createElement('td');
+              const rawVal = row[col.key];
+              let txt = Array.isArray(rawVal) ? rawVal.join(', ') : String(rawVal ?? '');
+              if (col.type === 'enum' && Array.isArray(col.options)) {
+                const hit = col.options.find((o) => String(typeof o === 'object' ? o.value : o) === txt);
+                if (hit && typeof hit === 'object' && hit.label) txt = hit.label;
+              }
+              if (txt.startsWith('@agentmine/')) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'ag-kv-link';
+                btn.setAttribute('data-open-pkg-name', txt);
+                btn.textContent = txt;
+                td.appendChild(btn);
+              } else {
+                td.textContent = txt;
+              }
+              tr.appendChild(td);
+            }
+            tbody.appendChild(tr);
+          }
+          tbl.append(thead, tbody);
+          wrap.appendChild(tbl);
+          return wrap;
+        };
+
         if (r.groups) {
-          for (const grp of r.groups) {
+          const maxRowsPerGroup = Math.max(4, state.pageSize);
+          r.groups.forEach((grp, gIdx) => {
             const det = document.createElement('details');
             det.className = 'ag-group';
-            det.open = true;
+            det.open = gIdx < 3;
             const sum = document.createElement('summary');
             sum.className = 'ag-group-head';
-            sum.textContent = `${grp.groupValue} (${grp.count})`;
+            const aggEntries = Object.values(grp.aggregates || {});
+            const firstAgg = aggEntries[0];
+            const aggSuffix = firstAgg ? ` — Total ${firstAgg.label}: ${Math.round(firstAgg.sum).toLocaleString()}` : '';
+            sum.textContent = `${grp.groupValue} (${grp.count})${aggSuffix}`;
             det.appendChild(sum);
-            const list = document.createElement('div');
-            list.className = 'ag-list';
-            grp.rows.forEach((row, idx) => list.appendChild(renderItemRow(row, idx)));
-            det.appendChild(list);
+            const slice = grp.rows.slice(0, maxRowsPerGroup);
+            if (state.viewMode === 'table') {
+              det.appendChild(renderSqlTable(slice));
+            } else {
+              const list = document.createElement('div');
+              list.className = 'ag-list';
+              slice.forEach((row, idx) => list.appendChild(renderItemRow(row, idx)));
+              det.appendChild(list);
+            }
+            if (grp.rows.length > slice.length) {
+              const moreBtn = document.createElement('button');
+              moreBtn.type = 'button';
+              moreBtn.className = 'ag-btn';
+              moreBtn.style.marginTop = '6px';
+              moreBtn.textContent = `Show all ${grp.rows.length} in ${grp.groupValue}`;
+              moreBtn.addEventListener('click', () => {
+                moreBtn.remove();
+                const extra = grp.rows.slice(slice.length);
+                if (state.viewMode === 'table') {
+                  det.appendChild(renderSqlTable(extra));
+                } else {
+                  const list = det.querySelector('.ag-list');
+                  extra.forEach((row, idx) => list.appendChild(renderItemRow(row, slice.length + idx)));
+                }
+              });
+              det.appendChild(moreBtn);
+            }
             bodySlot.appendChild(det);
-          }
+          });
+        } else if (state.viewMode === 'table') {
+          bodySlot.appendChild(renderSqlTable(r.pageRows));
         } else {
           const list = document.createElement('div');
           list.className = 'ag-list';
@@ -1264,6 +1398,25 @@ export function createDataGrid(container, config = {}) {
       if (opts.page !== undefined) state.page = Number(opts.page) || 1;
       if (opts.canUndo !== undefined) state.canUndo = Boolean(opts.canUndo);
       render();
+    },
+    setFilter(key, value) {
+      if (!key) return;
+      if (value === '' || value == null) delete state.filters[key];
+      else state.filters[key] = value;
+      state.page = 1;
+      if (state.serverMode) emitQuery(true);
+      render();
+    },
+    setGroupBy(key) {
+      state.groupBy = String(key || '');
+      state.page = 1;
+      render();
+    },
+    setViewMode(mode) {
+      if (mode === 'cards' || mode === 'table') {
+        state.viewMode = mode;
+        render();
+      }
     },
     openCreateModal: () => openCrudModal(null),
     openEditModal: (row) => openCrudModal(row),

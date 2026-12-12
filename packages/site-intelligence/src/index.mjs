@@ -86,13 +86,13 @@ export function extractStatsFromText(text = '', customPatterns = null) {
     }
   };
   const base = {
-    views: pick(/(\d+(?:\.\d+)?[kmb]?)\s*(?:views?|impressions?)/i),
-    likes: pick(/(\d+(?:\.\d+)?[kmb]?)\s*(?:likes?|upvotes?|hearts?)/i),
-    replies: pick(/(\d+(?:\.\d+)?[kmb]?)\s*(?:replies?|comments?)/i),
-    reposts: pick(/(\d+(?:\.\d+)?[kmb]?)\s*(?:reposts?|retweets?|shares?)/i),
-    bookmarks: pick(/(\d+(?:\.\d+)?[kmb]?)\s*(?:bookmarks?|saves?)/i),
-    followers: pick(/(\d+(?:\.\d+)?[kmb]?)\s*(?:followers?|subscribers?)/i),
-    stars: pick(/(\d+(?:\.\d+)?[kmb]?)\s*(?:stars?)/i),
+    views: pick(/(\d[\d,]*(?:\.\d+)?[kmb]?)\s*(?:views?|impressions?)/i),
+    likes: pick(/(\d[\d,]*(?:\.\d+)?[kmb]?)\s*(?:likes?|upvotes?|hearts?)/i),
+    replies: pick(/(\d[\d,]*(?:\.\d+)?[kmb]?)\s*(?:replies?|comments?)/i),
+    reposts: pick(/(\d[\d,]*(?:\.\d+)?[kmb]?)\s*(?:reposts?|retweets?|shares?)/i),
+    bookmarks: pick(/(\d[\d,]*(?:\.\d+)?[kmb]?)\s*(?:bookmarks?|saves?)/i),
+    followers: pick(/(\d[\d,]*(?:\.\d+)?[kmb]?)\s*(?:followers?|subscribers?)/i),
+    stars: pick(/(\d[\d,]*(?:\.\d+)?[kmb]?)\s*(?:stars?)/i),
     forks: pick(/(\d+(?:\.\d+)?[kmb]?)\s*(?:forks?)/i),
   };
   if (customPatterns && typeof customPatterns === 'object') {
@@ -208,8 +208,8 @@ export function validateSiteAdapter(adapter) {
   if (!adapter || typeof adapter !== 'object') {
     return { valid: false, errors: ['Adapter must be an object.'] };
   }
-  if (!adapter.id || !/^[a-z0-9_-]{2,40}$/i.test(String(adapter.id))) {
-    errors.push('Adapter "id" must match /^[a-z0-9_-]{2,40}$/i.');
+  if (!adapter.id || !/^[a-z0-9_-]{1,40}$/i.test(String(adapter.id))) {
+    errors.push('Adapter "id" must match /^[a-z0-9_-]{1,40}$/i.');
   }
   if (!adapter.name || String(adapter.name).trim().length < 2) {
     errors.push('Adapter "name" is required.');
@@ -329,7 +329,9 @@ export function detectPageObstacle(snapshot = {}, { url = '', title = '', platfo
   }
   const authHits = (textBlob.match(new RegExp(AUTH_OR_BOILERPLATE_RE.source, 'gi')) || []).length;
   const articleCount = nodes.filter((n) => String(n?.role || '').toLowerCase() === 'article').length;
-  if (authHits >= 3 && articleCount === 0) {
+  const extractedMetrics = extractStatsFromText(textBlob);
+  const hasRealMetrics = Object.values(extractedMetrics).some((v) => Number(v) > 0);
+  if ((authHits >= 3 && articleCount === 0) || (authHits >= 2 && !hasRealMetrics && textBlob.trim().length < 260)) {
     return {
       blocked: true,
       code: 'login_wall',

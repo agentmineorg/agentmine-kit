@@ -3,7 +3,7 @@
 > Zero-token Layer-1 Playwright Founder QA engine & CLI for auditing live and local mobile web apps against ergonomics, performance, visual, and zero-side-effect invariants.
 
 - **Layer:** `L1 ($0 tokens)` · **Zero external runtime dependencies**
-- **Source:** 1 file(s), 1451 LOC · **Tests:** 1 test suite(s), 123 LOC
+- **Source:** 1 file(s), 1590 LOC · **Tests:** 1 test suite(s), 123 LOC
 - **Entry:** `./src/index.mjs`
 
 ## Quick Start (Runnable Example)

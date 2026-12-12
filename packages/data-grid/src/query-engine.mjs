@@ -197,7 +197,7 @@ export function runDataQuery(rows = [], options = {}) {
       })
     : filteredRows;
 
-  // 3. LIMIT / OFFSET pagination
+  // 3. GROUP BY BEFORE LIMIT/OFFSET pagination (true SQL semantics, including M:N multi-value fields!)
   const filteredCount = sortedRows.length;
   const pageSize = Math.max(1, Math.min(500, Number(options.pageSize) || 10));
   const totalPages = Math.max(1, Math.ceil(filteredCount / pageSize));
@@ -206,41 +206,63 @@ export function runDataQuery(rows = [], options = {}) {
   const endIndex = Math.min(filteredCount, startIndex + pageSize);
   const pageRows = sortedRows.slice(startIndex, endIndex);
 
-  // 4. GROUP BY (+ count and numeric aggregates)
   let groups = null;
   if (groupBy) {
     const groupCol = colByKey.get(groupBy) || { key: groupBy, type: 'text' };
     const numericCols = columns.filter((c) => c.type === 'number');
     const buckets = new Map();
-    for (const row of pageRows) {
-      const raw = getCellValue(row, groupCol);
-      const label = raw == null || raw === '' ? '(empty)' : Array.isArray(raw) ? raw.join(', ') : String(raw);
-      if (!buckets.has(label)) buckets.set(label, []);
-      buckets.get(label).push(row);
-    }
-    groups = [...buckets.entries()].map(([groupValue, groupRows]) => {
-      const aggregates = {};
-      for (const nc of numericCols) {
-        const nums = groupRows.map((r) => toNumber(getCellValue(r, nc))).filter((n) => !Number.isNaN(n));
-        if (nums.length > 0) {
-          const sum = nums.reduce((acc, n) => acc + n, 0);
-          aggregates[nc.key] = {
-            count: nums.length,
-            sum,
-            avg: sum / nums.length,
-            min: Math.min(...nums),
-            max: Math.max(...nums),
-          };
-        }
+    const resolveGroupLabel = (val) => {
+      if (val == null || String(val).trim() === '') return '(none)';
+      const s = String(val).trim();
+      if (groupCol.type === 'enum' && Array.isArray(groupCol.options)) {
+        const hit = groupCol.options.find((o) => String(typeof o === 'object' ? o.value : o) === s);
+        if (hit && typeof hit === 'object' && hit.label) return hit.label;
       }
-      return {
-        groupKey: groupBy,
-        groupValue,
-        count: groupRows.length,
-        rows: groupRows,
-        aggregates,
-      };
-    });
+      return s;
+    };
+    for (const row of sortedRows) {
+      const raw = getCellValue(row, groupCol);
+      let labels;
+      if (Array.isArray(raw)) {
+        labels = raw.length > 0 ? raw.map(resolveGroupLabel) : ['(none)'];
+      } else if (groupCol.multiValue && typeof raw === 'string') {
+        const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
+        labels = parts.length > 0 ? parts.map(resolveGroupLabel) : ['(none)'];
+      } else {
+        labels = [resolveGroupLabel(raw)];
+      }
+      const uniqueLabels = [...new Set(labels)];
+      for (const label of uniqueLabels) {
+        if (!buckets.has(label)) buckets.set(label, []);
+        buckets.get(label).push(row);
+      }
+    }
+    groups = [...buckets.entries()]
+      .map(([groupValue, groupRows]) => {
+        const aggregates = {};
+        for (const nc of numericCols) {
+          const nums = groupRows.map((r) => toNumber(getCellValue(r, nc))).filter((n) => !Number.isNaN(n));
+          if (nums.length > 0) {
+            const sum = nums.reduce((acc, n) => acc + n, 0);
+            aggregates[nc.key] = {
+              label: nc.label || nc.key,
+              count: nums.length,
+              sum,
+              avg: Number((sum / nums.length).toFixed(2)),
+              min: Math.min(...nums),
+              max: Math.max(...nums),
+            };
+          }
+        }
+        return {
+          groupKey: groupBy,
+          groupValue,
+          count: groupRows.length,
+          rows: groupRows,
+          aggregates,
+        };
+      })
+      .sort((a, b) => b.count - a.count || a.groupValue.localeCompare(b.groupValue));
   }
 
   return {

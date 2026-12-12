@@ -3,7 +3,7 @@
 > Unified Layer-1 ($0) AgentMine Web Framework composing server-kit, auth-sdk, secrets-local, crud-store, data-grid, ui-shell, ai-router, autonomy-core, site-intelligence, and browser-sdk into a single declarative defineAgentMineApp(spec) runtime.
 
 - **Layer:** `L1 ($0 tokens)` · **Zero external runtime dependencies**
-- **Source:** 5 file(s), 3680 LOC · **Tests:** 2 test suite(s), 189 LOC
+- **Source:** 5 file(s), 4454 LOC · **Tests:** 2 test suite(s), 189 LOC
 - **Entry:** `./src/index.mjs`
 
 ## Quick Start (Runnable Example)

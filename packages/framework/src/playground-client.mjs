@@ -27,8 +27,45 @@ async function copyText(text, showToast) {
   }
 }
 
-export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub, packages = [] }) {
-  const pkgMap = new Map(packages.map((p) => [p.id, p]));
+const DEMO_APP_LAB_MAP = Object.freeze({
+  'Content Lab': { tab: 'playground', sub: 'content', lab: 'content' },
+  'Charts Lab': { tab: 'playground', sub: 'charts', lab: 'charts' },
+  'Router & DAG Lab': { tab: 'playground', sub: 'router', lab: 'router' },
+  'Security Lab': { tab: 'playground', sub: 'security', lab: 'security' },
+  'MCP & App Lab': { tab: 'playground', sub: 'mcp', lab: 'mcp' },
+  'Site Intel Lab': { tab: 'intel', sub: 'tester', lab: '' },
+  'Autonomy Queue': { tab: 'activity', sub: 'autonomy', lab: '' },
+});
+
+export function initPlaygroundAndExplorer({
+  api,
+  showToast,
+  switchTab,
+  switchSub,
+  packages = [],
+  capabilities = [],
+  onFilterCapabilitiesByPackage = null,
+}) {
+  const capsByPkg = new Map();
+  for (const cap of capabilities) {
+    const key = String(cap.targetPackage || '').trim().toLowerCase();
+    if (!key) continue;
+    if (!capsByPkg.has(key)) capsByPkg.set(key, []);
+    capsByPkg.get(key).push(cap);
+  }
+
+  const enrichedPackages = packages.map((p) => {
+    const mappedCaps = capsByPkg.get(String(p.name || '').toLowerCase()) || [];
+    const demoApps = Array.isArray(p.demoApps) ? p.demoApps : [];
+    return {
+      ...p,
+      demoApps,
+      capabilityCount: mappedCaps.length,
+      mappedCapabilities: mappedCaps,
+    };
+  });
+
+  const pkgMap = new Map(enrichedPackages.map((p) => [p.id, p]));
   const modal = document.getElementById('pkgInspectorModal');
   const modalBody = document.getElementById('pkgInspectorBody');
   const modalTitle = document.getElementById('pkgInspectorTitle');
@@ -44,15 +81,33 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
       if (e.target === modal) closeInspector();
     });
   }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
+      e.preventDefault();
+      closeInspector();
+    }
+  });
 
-  function jumpToPlayground(lab) {
+  function jumpToDemoApp(demoAppOrLab) {
     closeInspector();
-    if (lab === 'intel') {
+    const mapped = DEMO_APP_LAB_MAP[demoAppOrLab];
+    if (mapped) {
+      switchTab(mapped.tab);
+      if (mapped.sub) switchSub(mapped.tab, mapped.sub);
+      if (mapped.lab) runLab(mapped.lab);
+      return;
+    }
+    if (demoAppOrLab === 'intel') {
       switchTab('intel');
       switchSub('intel', 'tester');
       return;
     }
-    const targetLab = ['content', 'charts', 'router', 'security', 'mcp'].includes(lab) ? lab : 'content';
+    if (demoAppOrLab === 'autonomy') {
+      switchTab('activity');
+      switchSub('activity', 'autonomy');
+      return;
+    }
+    const targetLab = ['content', 'charts', 'router', 'security', 'mcp'].includes(demoAppOrLab) ? demoAppOrLab : 'content';
     switchTab('playground');
     switchSub('playground', targetLab);
     runLab(targetLab);
@@ -60,7 +115,7 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
 
   function openPackageInspector(pkgIdOrName) {
     const clean = String(pkgIdOrName || '').replace(/^@agentmine\//, '').trim().toLowerCase();
-    const pkg = pkgMap.get(clean) || packages.find((p) => p.name.toLowerCase() === String(pkgIdOrName || '').toLowerCase());
+    const pkg = pkgMap.get(clean) || enrichedPackages.find((p) => p.name.toLowerCase() === String(pkgIdOrName || '').toLowerCase());
     if (!pkg || !modal || !modalBody || !modalTitle) {
       showToast('Package details unavailable');
       return;
@@ -74,7 +129,7 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
 
     const kpis = el('div', 'kpi-strip');
     for (const [lbl, val] of [
-      ['Layer', 'L1 ($0)'],
+      ['Capabilities', `${pkg.capabilityCount} mapped`],
       ['Source', `${pkg.sourceLoc} LOC`],
       ['Tests', `${pkg.testCount} passing`],
       ['Exports', `${pkg.exportCount} ${pkg.exportCount === 1 ? 'API' : 'APIs'}`],
@@ -84,6 +139,63 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
       kpis.appendChild(tile);
     }
     modalBody.appendChild(kpis);
+
+    // M:N Live Demo Apps using this package
+    const demoBox = el('div', 'fw-stack');
+    demoBox.appendChild(el('h3', '', `Live Demo Apps (${pkg.demoApps.length})`));
+    if (pkg.demoApps.length > 0) {
+      const chipList = el('div', 'fw-chip-list');
+      for (const appName of pkg.demoApps) {
+        const chip = el('button', 'fw-rel-chip', `Open ${appName}`);
+        chip.type = 'button';
+        chip.addEventListener('click', () => jumpToDemoApp(appName));
+        chipList.appendChild(chip);
+      }
+      demoBox.appendChild(chipList);
+    } else {
+      demoBox.appendChild(el('p', 'muted', 'CLI / runtime library package — inspect and copy the verified runnable example below.'));
+    }
+    modalBody.appendChild(demoBox);
+
+    // 1:N Mapped Capabilities with 1-tap filter jump into Capabilities catalog
+    const capBox = el('div', 'fw-stack');
+    const capHead = el('div', 'fw-row');
+    capHead.appendChild(el('h3', '', `Mapped Capabilities (${pkg.mappedCapabilities.length})`));
+    if (pkg.mappedCapabilities.length > 0 && typeof onFilterCapabilitiesByPackage === 'function') {
+      const filterCapBtn = el('button', 'fw-btn', `Filter in Capabilities (${pkg.mappedCapabilities.length})`);
+      filterCapBtn.type = 'button';
+      filterCapBtn.setAttribute('data-filter-caps-by-pkg', pkg.name);
+      filterCapBtn.addEventListener('click', () => {
+        closeInspector();
+        onFilterCapabilitiesByPackage(pkg.name);
+      });
+      capHead.appendChild(filterCapBtn);
+    }
+    capBox.appendChild(capHead);
+    if (pkg.mappedCapabilities.length > 0) {
+      for (const cap of pkg.mappedCapabilities.slice(0, 5)) {
+        const row = el('div', 'row-item');
+        row.append(
+          el('span', '', cap.title),
+          el('span', 'status-pill status-neutral', cap.layer || 'L1')
+        );
+        capBox.appendChild(row);
+      }
+      if (pkg.mappedCapabilities.length > 5) {
+        const det = el('details', 'fw-details');
+        det.appendChild(el('summary', '', `View all ${pkg.mappedCapabilities.length} capabilities`));
+        const list = el('div', 'fw-stack');
+        list.style.marginTop = '8px';
+        for (const cap of pkg.mappedCapabilities) {
+          list.appendChild(el('span', 'muted', `• ${cap.title} (${cap.layer || 'L1'})`));
+        }
+        det.appendChild(list);
+        capBox.appendChild(det);
+      }
+    } else {
+      capBox.appendChild(el('p', 'muted', 'No catalog capabilities mapped yet.'));
+    }
+    modalBody.appendChild(capBox);
 
     // Exported API list (clean structured comma-separated monospace list — zero pill-soup or middle-dot walls)
     const apiBox = el('div', 'fw-stack');
@@ -120,53 +232,73 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
     cmdRow.appendChild(copyCmdBtn);
     modalBody.appendChild(cmdRow);
 
-    const footer = el('div', 'fw-row');
-    const tryBtn = el('button', 'fw-btn fw-btn-primary', 'Open in Live Playground');
-    tryBtn.type = 'button';
-    tryBtn.addEventListener('click', () => jumpToPlayground(pkg.playgroundLab));
-    const doneBtn = el('button', 'fw-btn', 'Close');
-    doneBtn.type = 'button';
-    doneBtn.addEventListener('click', closeInspector);
-    footer.append(tryBtn, doneBtn);
-    modalBody.appendChild(footer);
+    if (pkg.demoApps.length > 0) {
+      const footer = el('div', 'fw-row-start');
+      const tryBtn = el('button', 'fw-btn fw-btn-primary', `Try in ${pkg.demoApps[0]}`);
+      tryBtn.type = 'button';
+      tryBtn.addEventListener('click', () => jumpToDemoApp(pkg.demoApps[0]));
+      footer.appendChild(tryBtn);
+      modalBody.appendChild(footer);
+    }
 
     modal.classList.remove('hidden');
   }
 
   // Mount the live 23-Package Explorer DataGrid on Catalog -> Packages sub-tab
   const pkgGridHost = document.getElementById('packagesExplorerGrid');
-  if (pkgGridHost && packages.length > 0) {
-    const categories = [...new Set(packages.map((p) => p.category))].sort();
+  if (pkgGridHost && enrichedPackages.length > 0) {
+    const categoryOrder = [
+      'Core & Server',
+      'Data & UI',
+      'Auth & Security',
+      '3-Layer AI & Autonomy',
+      'Browser & Site Intel',
+      'Content & Media',
+      'QA & Edge',
+    ];
+    const presentCategories = categoryOrder.filter((c) => enrichedPackages.some((p) => p.category === c));
+    for (const p of enrichedPackages) {
+      if (!presentCategories.includes(p.category)) presentCategories.push(p.category);
+    }
+    const runtimeOptions = [...new Set(enrichedPackages.map((p) => p.runtime || 'Node'))].sort();
+    const demoAppOptions = [...new Set(enrichedPackages.flatMap((p) => p.demoApps || []))].sort();
+
+    const quickFilters = [
+      { key: 'category', value: '', label: `All (${enrichedPackages.length})` },
+      ...presentCategories.map((cat) => ({
+        key: 'category',
+        value: cat,
+        label: `${cat} (${enrichedPackages.filter((p) => p.category === cat).length})`,
+      })),
+    ];
+
     createDataGrid(pkgGridHost, {
-      rows: packages,
+      rows: enrichedPackages,
       getRowId: (r) => r.id,
       pageSizes: [6, 12, 25],
       defaultPageSize: 6,
-      defaultSorts: [{ key: 'priority', dir: 'asc' }],
-      searchPlaceholder: 'Search 23 packages, APIs, features...',
-      quickFilters: [
-        { key: 'category', value: '', label: 'All (23)' },
-        { key: 'category', value: 'Core Framework', label: 'Core' },
-        { key: 'category', value: 'Auth & Security', label: 'Security' },
-        { key: 'category', value: '3-Layer AI', label: 'AI' },
-        { key: 'category', value: 'Data & CRUD', label: 'Data' },
-        { key: 'category', value: 'Browser & Intel', label: 'Browser' },
-      ],
+      defaultSorts: [{ key: 'capabilityCount', dir: 'desc' }],
+      searchPlaceholder: 'Search 23 packages, APIs, demos, capabilities...',
+      exportPrefix: 'agentmine-packages',
+      quickFilters,
       columns: [
         { key: 'name', label: 'Package', type: 'text' },
-        { key: 'category', label: 'Category', type: 'enum', options: categories, groupable: true },
-        { key: 'runtime', label: 'Runtime', type: 'text' },
-        { key: 'priority', label: 'Order', type: 'number' },
+        { key: 'category', label: 'Category', type: 'enum', options: presentCategories, groupable: true },
+        { key: 'runtime', label: 'Runtime', type: 'enum', options: runtimeOptions, groupable: true },
+        { key: 'demoApps', label: 'Demo Apps', type: 'enum', options: demoAppOptions, groupable: true, multiValue: true, wide: true },
+        { key: 'capabilityCount', label: 'Capabilities', type: 'number' },
         { key: 'testCount', label: 'Tests', type: 'number' },
+        { key: 'exportCount', label: 'Exports', type: 'number' },
       ],
-      renderRow: (pkg) => {
+      renderRow: (pkg, ctx = {}) => {
+        const vis = ctx.visibleCols instanceof Set ? ctx.visibleCols : null;
         const card = el('div', 'series-card');
         card.setAttribute('data-package-card', pkg.id);
 
         const head = el('div', 'fw-row');
         head.append(
           el('strong', '', pkg.name),
-          el('span', 'status-pill status-ok', 'Verified')
+          el('span', 'status-pill status-ok', `${pkg.testCount} tests`)
         );
         card.appendChild(head);
 
@@ -177,19 +309,25 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
         }
 
         const kv = el('dl', 'ag-kv-grid');
-        for (const [kLabel, kVal] of [
-          ['Category', pkg.category],
-          ['Runtime', pkg.runtime || 'Node'],
-          ['Interactive Demo', pkg.labLabel || 'Playground'],
-          ['Quality Gate', `${pkg.testCount} tests + runnable example`],
-        ]) {
-          const item = el('div', 'ag-kv-item');
-          item.append(el('dt', 'ag-kv-label', kLabel), el('dd', 'ag-kv-value', kVal));
+        const fields = [
+          ['category', 'Category', pkg.category, false, false],
+          ['runtime', 'Runtime', pkg.runtime || 'Node', false, false],
+          ['capabilityCount', 'Capabilities', `${pkg.capabilityCount} mapped`, true, false],
+          ['exportCount', 'Exports', `${pkg.exportCount} ${pkg.exportCount === 1 ? 'API' : 'APIs'}`, true, false],
+          ['demoApps', 'Demo Apps', pkg.demoApps.length > 0 ? pkg.demoApps.join(', ') : 'CLI / Code Example', false, true],
+        ];
+        for (const [colKey, kLabel, kVal, isNum, isWide] of fields) {
+          if (vis && !vis.has(colKey)) continue;
+          const item = el('div', `ag-kv-item${isWide ? ' ag-kv-wide' : ''}`);
+          item.append(
+            el('dt', 'ag-kv-label', kLabel),
+            el('dd', `ag-kv-value${isNum ? ' ag-kv-num' : ''}`, kVal)
+          );
           kv.appendChild(item);
         }
-        card.appendChild(kv);
+        if (kv.childNodes.length > 0) card.appendChild(kv);
 
-        // Fixed-slot 2-zone card actions
+        // Fixed-slot 2-zone card actions (only show Try Live when package actually powers a live demo!)
         const actions = el('div', 'ag-row-actions');
         const safeZone = el('div', 'ag-row-actions-safe');
 
@@ -197,13 +335,16 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
         docsBtn.type = 'button';
         docsBtn.setAttribute('data-open-pkg', pkg.id);
         docsBtn.addEventListener('click', () => openPackageInspector(pkg.id));
+        safeZone.appendChild(docsBtn);
 
-        const playBtn = el('button', 'ag-btn', 'Try Live');
-        playBtn.type = 'button';
-        playBtn.setAttribute('data-try-pkg', pkg.id);
-        playBtn.addEventListener('click', () => jumpToPlayground(pkg.playgroundLab));
+        if (pkg.demoApps.length > 0) {
+          const playBtn = el('button', 'ag-btn', `Try in ${pkg.demoApps[0]}`);
+          playBtn.type = 'button';
+          playBtn.setAttribute('data-try-pkg', pkg.id);
+          playBtn.addEventListener('click', () => jumpToDemoApp(pkg.demoApps[0]));
+          safeZone.appendChild(playBtn);
+        }
 
-        safeZone.append(docsBtn, playBtn);
         actions.appendChild(safeZone);
         card.appendChild(actions);
         return card;
@@ -273,7 +414,8 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
       }
       out.appendChild(notes);
     } catch (err) {
-      out.textContent = err.message;
+      out.textContent = '';
+      out.appendChild(el('div', 'fw-alert-error', err.message || 'Enter at least 2 comma-separated numbers.'));
     }
   }
 
@@ -318,7 +460,8 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
       pre.appendChild(el('code', '', res.snippet));
       out.appendChild(pre);
     } catch (err) {
-      out.textContent = err.message;
+      out.textContent = '';
+      out.appendChild(el('div', 'fw-alert-error', err.message || 'Enter at least 2 comma-separated numbers.'));
     }
   }
 
@@ -371,7 +514,8 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
       }
       out.appendChild(dagBox);
     } catch (err) {
-      out.textContent = err.message;
+      out.textContent = '';
+      out.appendChild(el('div', 'fw-alert-error', err.message || 'Enter at least 2 comma-separated numbers.'));
     }
   }
 
@@ -418,7 +562,8 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
       policyList.append(r1, r2, r3);
       out.appendChild(policyList);
     } catch (err) {
-      out.textContent = err.message;
+      out.textContent = '';
+      out.appendChild(el('div', 'fw-alert-error', err.message || 'Enter at least 2 comma-separated numbers.'));
     }
   }
 
@@ -439,7 +584,8 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
         for (const t of res.tools) {
           const opt = document.createElement('option');
           opt.value = t.name;
-          opt.textContent = `${t.name} — ${t.description}`;
+          opt.textContent = t.name;
+          opt.title = t.description || t.name;
           selectEl.appendChild(opt);
         }
       }
@@ -474,7 +620,8 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
       pre.appendChild(el('code', '', res.recipe.serverCode));
       out.appendChild(pre);
     } catch (err) {
-      out.textContent = err.message;
+      out.textContent = '';
+      out.appendChild(el('div', 'fw-alert-error', err.message || 'Enter at least 2 comma-separated numbers.'));
     }
   }
 
@@ -519,7 +666,7 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
       if (preset === 'clean') {
         if (kindEl) kindEl.value = 'x_post';
         if (hookEl) hookEl.value = 'Why rewrite auth, SQLite CRUD, and mobile skins for every app?';
-        if (bodyEl) bodyEl.value = 'We extracted 23 zero-dependency Layer-1 packages with 100 passing tests so a new full-stack app ships in 55 lines of deterministic code.';
+        if (bodyEl) bodyEl.value = 'We extracted 23 zero-dependency Layer-1 packages with 103 passing tests so a new full-stack app ships in 55 lines of deterministic code.';
       } else if (preset === 'slop') {
         if (kindEl) kindEl.value = 'x_post';
         if (hookEl) hookEl.value = 'Unlock the future with this revolutionary game-changer!';
@@ -593,5 +740,5 @@ export function initPlaygroundAndExplorer({ api, showToast, switchTab, switchSub
     runLab('content');
   }
 
-  return { openPackageInspector, jumpToPlayground, runLab };
+  return { openPackageInspector, jumpToPlayground: jumpToDemoApp, runLab };
 }

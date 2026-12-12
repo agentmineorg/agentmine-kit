@@ -23,11 +23,13 @@ import {
   CAPABILITIES,
   DEFAULT_OWNER_ID,
   QA_OWNER_ID,
+  SESSION_COOKIE_NAME,
   SITE_SESSION_COOKIE_NAME,
   authorizeAction,
   buildSessionCookie,
   createPrincipalResolver,
   createSiteAuthStore,
+  isLocalHostHeader,
   parseCookies,
 } from '../../auth-sdk/src/index.mjs';
 import { AutonomyModeController, CausalAuditLedger, createFrictionEngine } from '../../autonomy-core/src/index.mjs';
@@ -144,7 +146,7 @@ function buildAppHtml(spec) {
               <option value="youtube_short">Short-Form Video Script (9:16)</option>
             </select>
             <input id="pgContentHook" class="fw-input" type="text" value="Why rewrite auth, SQLite CRUD, and mobile skins for every app?" aria-label="Opening hook" />
-            <textarea id="pgContentBody" class="fw-textarea" aria-label="Draft text">We extracted 23 zero-dependency Layer-1 packages with 100 passing tests so a new full-stack app ships in 55 lines of deterministic code.</textarea>
+            <textarea id="pgContentBody" class="fw-textarea" aria-label="Draft text">We extracted 23 zero-dependency Layer-1 packages with 103 passing tests so a new full-stack app ships in 55 lines of deterministic code.</textarea>
             <div class="fw-row">
               <button type="button" id="pgRunContentBtn" class="fw-btn fw-btn-primary">Run Content Gates</button>
             </div>
@@ -346,7 +348,7 @@ function buildAppHtml(spec) {
             <div class="fw-row">
               <button type="button" id="runExtractBtn" class="fw-btn fw-btn-primary">Run Layer-1 Extractor</button>
             </div>
-            <p id="extractOutput" class="muted">Ready to inspect.</p>
+            <div id="extractOutput" class="fw-stack"><p class="muted">Ready to inspect.</p></div>
           </div>
         </div>
       </div>
@@ -377,6 +379,8 @@ function buildAppHtml(spec) {
           if (p.skin) r.setAttribute('data-skin', p.skin);
           if (p.theme === 'light' || p.theme === 'dark') r.setAttribute('data-theme', p.theme);
           if (p.hand === 'left' || p.hand === 'right') r.setAttribute('data-hand', p.hand);
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+          r.setAttribute('data-theme', 'light');
         }
       } catch (e) {}
     })();
@@ -390,13 +394,13 @@ function buildAppHtml(spec) {
     <div class="top-bar-brand">
       <span class="brand-dot" aria-hidden="true"></span>
       <span class="brand-name">${safeTitle}</span>
-      <span id="roleStatusPill" class="status-pill status-ok">Owner</span>
+      <button type="button" id="roleStatusPill" class="status-pill status-ok" title="Account and access settings">Owner</button>
     </div>
     <nav class="desktop-nav" aria-label="Main navigation">
       ${desktopNavHtml}
     </nav>
     <div class="top-bar-actions">
-      <button type="button" id="appearanceBtn" class="icon-btn" title="Appearance and role" aria-label="Appearance and role" aria-expanded="false" aria-controls="appearancePopover"><span data-icon="sliders"></span></button>
+      <button type="button" id="appearanceBtn" class="icon-btn" title="Theme, skin, and hand mode" aria-label="Appearance settings" aria-expanded="false" aria-controls="appearancePopover"><span data-icon="sun"></span></button>
     </div>
   </header>
 
@@ -478,9 +482,10 @@ function buildAppHtml(spec) {
 
       <div id="activity-sub-quality" class="sub-panel">
         <div class="card">
-          <h2>Three-Layer Architecture</h2>
+          <h2>Three-Layer Architecture &amp; Live Verification</h2>
           <p class="muted">Layer 1 ($0 deterministic code) handles UI, storage, extraction, and validation. Layer 2 runs non-autoregressive classifiers only. Layer 3 invokes generative models on demand with budget caps and distillation back to Layer 1.</p>
-          <div class="fw-stack">
+          <div id="qualityMetricsGrid" class="kpi-strip"></div>
+          <div id="qualityChecksList" class="fw-stack">
             <div class="row-item"><strong>Layer 1 · Deterministic ($0)</strong><span class="status-pill status-ok">Active</span></div>
             <div class="row-item"><strong>Layer 2 · Non-Autoregressive ML</strong><span class="status-pill status-ok">Boundary Enforced</span></div>
             <div class="row-item"><strong>Layer 3 · Generative Models</strong><span class="status-pill status-neutral">Capped &amp; Cached</span></div>
@@ -877,15 +882,78 @@ export async function defineAgentMineApp(spec = {}) {
         return res.end(buf);
       }
 
-      // Built-in Site Auth endpoints (self-contained local accounts, zero external subdomain required)
+      const LOCAL_SIGNED_OUT_COOKIE = 'am_local_signed_out';
+      const effectiveHost = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+      const isLocalReq = isLocalHostHeader(effectiveHost) && !req.headers['cf-connecting-ip'];
+
+      async function resolveUnifiedPrincipal() {
+        const cookies = parseCookies(req.headers.cookie || '');
+        if (cookies[SITE_SESSION_COOKIE_NAME]) {
+          const siteUser = siteAuthStore.verifySession(cookies[SITE_SESSION_COOKIE_NAME]);
+          if (siteUser) {
+            return {
+              ok: true,
+              authenticated: true,
+              ownerId: siteUser.ownerId || DEFAULT_OWNER_ID,
+              actor: siteUser.email,
+              role: siteUser.role || 'operator',
+              user: { id: siteUser.id, email: siteUser.email, name: siteUser.name },
+              mode: 'site_local',
+            };
+          }
+        }
+        if (isLocalReq && cookies[LOCAL_SIGNED_OUT_COOKIE] === '1') {
+          const hasExplicitAuth = Boolean(
+            cookies[SESSION_COOKIE_NAME] ||
+            req.headers.authorization ||
+            req.headers['x-agentmine-qa-token']
+          );
+          if (!hasExplicitAuth) {
+            return {
+              ok: false,
+              status: 401,
+              error: `Signed out of ${title}.`,
+              loginUrl: 'https://auth.agentmine.org/login',
+              localSignInAvailable: true,
+            };
+          }
+        }
+        const resAuth = await authResolver.resolvePrincipal(req);
+        if (resAuth.ok) {
+          if (resAuth.mode === 'local_owner' && !isLocalReq) {
+            return {
+              ok: false,
+              status: 401,
+              authRequired: true,
+              loginUrl: 'https://auth.agentmine.org/login',
+              error: `Sign in to access ${title}.`,
+            };
+          }
+          return { ...resAuth, authenticated: true };
+        }
+        return resAuth;
+      }
+
+      // Built-in Site Auth & Unified Session endpoints (self-contained local accounts + SSO + local sign-out)
       if (pathname === '/api/site-auth/register' && method === 'POST') {
         try {
+          const caller = await resolveUnifiedPrincipal();
+          const callerIsAdmin = Boolean(caller.ok && ['owner', 'admin'].includes(caller.role));
+          const allowPublic = Boolean(spec.auth?.allowPublicRegistration);
+          if (!isLocalReq && !allowPublic && !callerIsAdmin) {
+            return sendJson(res, 403, {
+              ok: false,
+              error: 'Self-registration is closed on this public deployment. Sign in with an existing account or configure local accounts on localhost.',
+            });
+          }
           const body = await readJson(req);
-          const { user, token } = siteAuthStore.register(body);
+          const requestedRole = (!isLocalReq && !callerIsAdmin) ? 'viewer' : body.role;
+          const { user, token } = siteAuthStore.register({ ...body, role: requestedRole });
           const host = String(req.headers.host || 'localhost').split(':')[0];
           const cookie = buildSessionCookie(token, { cookieName: SITE_SESSION_COOKIE_NAME, hostname: host, rootDomain: host });
+          const clearLocalOut = `${LOCAL_SIGNED_OUT_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
           auditLedger.record({ title: `Registered site account: ${user.email}`, causalLink: `Role: ${user.role}`, layer: 'L1' });
-          return sendJson(res, 201, { ok: true, user }, { 'Set-Cookie': cookie });
+          return sendJson(res, 201, { ok: true, user }, { 'Set-Cookie': [cookie, clearLocalOut] });
         } catch (err) {
           return sendJson(res, 400, { ok: false, error: err?.message || 'Registration failed.' });
         }
@@ -896,35 +964,31 @@ export async function defineAgentMineApp(spec = {}) {
           const { user, token } = siteAuthStore.login(body);
           const host = String(req.headers.host || 'localhost').split(':')[0];
           const cookie = buildSessionCookie(token, { cookieName: SITE_SESSION_COOKIE_NAME, hostname: host, rootDomain: host });
-          return sendJson(res, 200, { ok: true, user }, { 'Set-Cookie': cookie });
+          const clearLocalOut = `${LOCAL_SIGNED_OUT_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+          return sendJson(res, 200, { ok: true, user }, { 'Set-Cookie': [cookie, clearLocalOut] });
         } catch (err) {
           return sendJson(res, 401, { ok: false, error: err?.message || 'Invalid email or password.' });
         }
       }
-      if (pathname === '/api/site-auth/logout' && method === 'POST') {
+      if ((pathname === '/api/site-auth/logout' || pathname === '/api/session/sign-out') && method === 'POST') {
         const cookies = parseCookies(req.headers.cookie || '');
         if (cookies[SITE_SESSION_COOKIE_NAME]) siteAuthStore.logout(cookies[SITE_SESSION_COOKIE_NAME]);
         const host = String(req.headers.host || 'localhost').split(':')[0];
-        const clearCookie = buildSessionCookie('', { cookieName: SITE_SESSION_COOKIE_NAME, hostname: host, rootDomain: host, clear: true });
-        return sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearCookie });
-      }
-
-      async function resolveUnifiedPrincipal() {
-        const cookies = parseCookies(req.headers.cookie || '');
-        if (cookies[SITE_SESSION_COOKIE_NAME]) {
-          const siteUser = siteAuthStore.verifySession(cookies[SITE_SESSION_COOKIE_NAME]);
-          if (siteUser) {
-            return {
-              ok: true,
-              ownerId: siteUser.ownerId || DEFAULT_OWNER_ID,
-              actor: siteUser.email,
-              role: siteUser.role || 'operator',
-              user: { id: siteUser.id, email: siteUser.email, name: siteUser.name },
-              mode: 'site_local',
-            };
-          }
+        const setCookies = [
+          buildSessionCookie('', { cookieName: SITE_SESSION_COOKIE_NAME, hostname: host, rootDomain: host, clear: true }),
+          buildSessionCookie('', { cookieName: SESSION_COOKIE_NAME, hostname: host, rootDomain: 'agentmine.org', clear: true }),
+        ];
+        if (isLocalReq) {
+          setCookies.push(`${LOCAL_SIGNED_OUT_COOKIE}=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`);
         }
-        return authResolver.resolvePrincipal(req);
+        return sendJson(res, 200, { ok: true, signedOut: true }, { 'Set-Cookie': setCookies });
+      }
+      if (pathname === '/api/session/sign-in-local' && method === 'POST') {
+        if (!isLocalReq) {
+          return sendJson(res, 403, { ok: false, error: 'Local workspace sign-in is only available on localhost.' });
+        }
+        const clearLocalOut = `${LOCAL_SIGNED_OUT_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+        return sendJson(res, 200, { ok: true, mode: 'local_owner' }, { 'Set-Cookie': clearLocalOut });
       }
 
       // Non-throwing session status probe so signed-out public visits never log HTTP 401 console errors
@@ -937,6 +1001,8 @@ export async function defineAgentMineApp(spec = {}) {
             authProvider: authConfig.authProvider,
             publicReadOnly: authConfig.publicReadOnly,
             hasLocalUsers: siteAuthStore.userCount() > 0,
+            isLocalHost: isLocalReq,
+            registrationOpen: isLocalReq || Boolean(spec.auth?.allowPublicRegistration),
             loginUrl: principalProbe.loginUrl || 'https://auth.agentmine.org/login',
             error: principalProbe.error || `Sign in to access ${title}.`,
           });
@@ -946,7 +1012,9 @@ export async function defineAgentMineApp(spec = {}) {
           authenticated: true,
           authProvider: authConfig.authProvider,
           publicReadOnly: authConfig.publicReadOnly,
-          principal: { actor: principalProbe.actor, role: principalProbe.role, mode: principalProbe.mode },
+          isLocalHost: isLocalReq,
+          registrationOpen: isLocalReq || Boolean(spec.auth?.allowPublicRegistration) || ['owner', 'admin'].includes(principalProbe.role),
+          principal: { actor: principalProbe.actor, role: principalProbe.role, mode: principalProbe.mode, authenticated: true },
         });
       }
 
@@ -965,8 +1033,7 @@ export async function defineAgentMineApp(spec = {}) {
             pathname.startsWith('/api/collections/'))) ||
           (method === 'POST' &&
             (pathname === '/api/playground/run' ||
-              pathname === '/api/intelligence/extract' ||
-              pathname === '/api/autonomy/signals')));
+              pathname === '/api/intelligence/extract')));
 
       let principal = resolved;
       if (!resolved.ok) {
@@ -1014,17 +1081,57 @@ export async function defineAgentMineApp(spec = {}) {
           initialData[name] = listed.filteredRows;
           canUndo[name] = listed.canUndo;
         }
+        const isPublicGuest = principal.mode === 'public_readonly';
+        const autonomyList = frictionEngine.list();
+        const safeAutonomy = isPublicGuest
+          ? {
+              openCount: autonomyList.openCount,
+              appliedCount: autonomyList.appliedCount,
+              dismissedCount: autonomyList.dismissedCount,
+              pinnedShortcuts: autonomyList.pinnedShortcuts || [],
+              proposals: (autonomyList.proposals || [])
+                .filter((p) => p.status === 'applied')
+                .map(({ id, category, title: pTitle, detail, status, createdAt }) => ({
+                  id,
+                  category,
+                  title: pTitle,
+                  detail,
+                  status,
+                  createdAt,
+                })),
+            }
+          : autonomyList;
+        const primaryRows = initialData[collectionSpecs[0]?.name] || [];
+        const qualityStats = {
+          packageCount: kitPackages.length,
+          totalTests: kitPackages.reduce((acc, p) => acc + Number(p.testCount || 0), 0),
+          totalExports: kitPackages.reduce((acc, p) => acc + Number(p.exportCount || 0), 0),
+          totalLoc: kitPackages.reduce((acc, p) => acc + Number(p.sourceLoc || 0), 0),
+          capabilityCount: primaryRows.length,
+          examplesVerified: kitPackages.filter((p) => Boolean(p.exampleCode && p.exampleCode.trim().length > 0)).length,
+          qaGuardsCount: 24,
+        };
         return sendJson(res, 200, {
           ok: true,
           app: { slug, title, description },
-          principal: { actor: principal.actor, role: principal.role, mode: principal.mode, isQaAccount: Boolean(principal.isQaAccount) },
+          principal: {
+            actor: principal.actor,
+            role: principal.role,
+            mode: principal.mode,
+            authenticated: Boolean(principal.authenticated && !isPublicGuest),
+            isQaAccount: Boolean(principal.isQaAccount),
+            loginUrl: principal.loginUrl || 'https://auth.agentmine.org/login',
+          },
           authConfig: {
             authProvider: authConfig.authProvider,
             publicReadOnly: authConfig.publicReadOnly,
             localUserCount: siteAuthStore.userCount(),
+            isLocalHost: isLocalReq,
+            registrationOpen: isLocalReq || Boolean(spec.auth?.allowPublicRegistration) || (!isPublicGuest && ['owner', 'admin'].includes(principal.role)),
           },
           autonomyMode: autonomyMode.mode,
-          autonomy: frictionEngine.list(),
+          autonomy: safeAutonomy,
+          qualityStats,
           collections: collectionSpecs.map((c) => ({
             name: c.name,
             label: c.label,
@@ -1040,8 +1147,8 @@ export async function defineAgentMineApp(spec = {}) {
             aiAutofillDefaults: c.aiAutofillDefaults || null,
           })),
           initialData,
-          canUndo: principal.mode === 'public_readonly' ? {} : canUndo,
-          apiKeys: principal.mode === 'public_readonly'
+          canUndo: isPublicGuest ? {} : canUndo,
+          apiKeys: isPublicGuest
             ? keyStore.listProviders().map((p) => ({ id: p.id, label: p.label, configured: false, source: 'none', masked: '', allowedHosts: p.hosts }))
             : keyStore.getMaskedStatus({ ownerId }),
           kitPackages: playgroundEnabled ? kitPackages : null,
@@ -1084,6 +1191,12 @@ export async function defineAgentMineApp(spec = {}) {
 
       // Encrypted BYOK API Keys (NEVER returns raw keys)
       if (pathname === '/api/keys' && method === 'GET') {
+        if (principal.mode === 'public_readonly') {
+          return sendJson(res, 200, {
+            ok: true,
+            keys: keyStore.listProviders().map((p) => ({ id: p.id, label: p.label, configured: false, source: 'none', masked: '', allowedHosts: p.hosts })),
+          });
+        }
         return sendJson(res, 200, { ok: true, keys: keyStore.getMaskedStatus({ ownerId }) });
       }
       if (pathname === '/api/keys' && method === 'POST') {
@@ -1092,10 +1205,25 @@ export async function defineAgentMineApp(spec = {}) {
         try {
           const body = await readJson(req);
           const saved = keyStore.setKey({ ownerId, providerId: body.providerId, apiKey: body.apiKey });
+          auditLedger.record({ title: `Saved API key: ${saved.providerId}`, causalLink: `Encrypted vault (${saved.masked})`, layer: 'L1' });
           return sendJson(res, 200, { ok: true, key: saved, keys: keyStore.getMaskedStatus({ ownerId }) });
         } catch (err) {
           return sendJson(res, 400, { ok: false, error: err.message });
         }
+      }
+      if (pathname.startsWith('/api/keys/') && method === 'DELETE') {
+        const perm = checkPermission(CAPABILITIES.MANAGE_KEYS);
+        if (!perm.allowed) return sendJson(res, 403, { ok: false, error: perm.reason });
+        const providerId = decodeURIComponent(pathname.slice('/api/keys/'.length));
+        const removed = keyStore.deleteKey({ ownerId, providerId });
+        if (removed) {
+          auditLedger.record({ title: `Removed API key: ${providerId}`, causalLink: 'Cleared from encrypted vault', layer: 'L1' });
+        }
+        return sendJson(res, removed ? 200 : 404, {
+          ok: removed,
+          providerId,
+          keys: keyStore.getMaskedStatus({ ownerId }),
+        });
       }
 
       // Telemetry & Causal Audit Ledger
@@ -1111,7 +1239,13 @@ export async function defineAgentMineApp(spec = {}) {
         const page = Math.max(0, Number(url.searchParams.get('page') || 0));
         const pageSize = Math.max(1, Math.min(100, Number(url.searchParams.get('pageSize') || 50)));
         const query = url.searchParams.get('q') || '';
-        return sendJson(res, 200, { ok: true, ...auditLedger.list({ page, pageSize, query }) });
+        const listed = auditLedger.list({ page, pageSize, query });
+        if (principal.mode === 'public_readonly') {
+          const INTERNAL_AUDIT_RE = /^(Updated Auth Mode|Registered site account|Autonomy detected|Applied autonomy proposal|Resolved autonomy proposal|Saved API key|Removed API key)/i;
+          const items = (listed.items || []).filter((item) => !INTERNAL_AUDIT_RE.test(String(item.title || '')));
+          return sendJson(res, 200, { ok: true, items, total: items.length, page, pageSize });
+        }
+        return sendJson(res, 200, { ok: true, ...listed });
       }
 
       // Admin Auth Configuration (Built-in Site Auth vs Shared AgentMine SSO + Public Read-Only)
@@ -1121,6 +1255,7 @@ export async function defineAgentMineApp(spec = {}) {
           authProvider: authConfig.authProvider,
           publicReadOnly: authConfig.publicReadOnly,
           localUserCount: siteAuthStore.userCount(),
+          isLocalHost: isLocalReq,
         });
       }
       if (pathname === '/api/admin/auth-config' && method === 'POST') {
@@ -1148,9 +1283,30 @@ export async function defineAgentMineApp(spec = {}) {
 
       // Self-Observing Friction Telemetry & Autonomous Improvement Queue
       if (pathname === '/api/autonomy/proposals' && method === 'GET') {
-        return sendJson(res, 200, { ok: true, ...frictionEngine.list() });
+        const list = frictionEngine.list();
+        if (principal.mode === 'public_readonly') {
+          return sendJson(res, 200, {
+            ok: true,
+            openCount: list.openCount,
+            appliedCount: list.appliedCount,
+            dismissedCount: list.dismissedCount,
+            pinnedShortcuts: list.pinnedShortcuts || [],
+            proposals: (list.proposals || []).filter((p) => p.status === 'applied').map(({ id, category, title: pTitle, detail, status, createdAt }) => ({
+              id,
+              category,
+              title: pTitle,
+              detail,
+              status,
+              createdAt,
+            })),
+          });
+        }
+        return sendJson(res, 200, { ok: true, ...list });
       }
       if (pathname === '/api/autonomy/signals' && method === 'POST') {
+        if (principal.mode === 'public_readonly') {
+          return sendJson(res, 401, { ok: false, error: 'Sign in to submit autonomy signals.' });
+        }
         try {
           const body = await readJson(req);
           const out = frictionEngine.recordSignal({ ...body, actor: principal.actor });
@@ -1201,6 +1357,31 @@ export async function defineAgentMineApp(spec = {}) {
           return sendJson(res, 400, { ok: false, error: err.message });
         }
       }
+      if (pathname.startsWith('/api/intelligence/adapters/') && method === 'PATCH') {
+        const perm = checkPermission(CAPABILITIES.WRITE);
+        if (!perm.allowed) return sendJson(res, 403, { ok: false, error: perm.reason });
+        try {
+          const id = decodeURIComponent(pathname.slice('/api/intelligence/adapters/'.length));
+          const existing = siteRegistry.get(id);
+          if (!existing) return sendJson(res, 404, { ok: false, error: 'Site adapter not found.' });
+          const body = await readJson(req);
+          const merged = {
+            ...existing,
+            ...body,
+            id: existing.id,
+            domains: Array.isArray(body.domains)
+              ? body.domains
+              : typeof body.domains === 'string'
+                ? body.domains.split(',').map((s) => s.trim()).filter(Boolean)
+                : existing.domains,
+          };
+          const adapter = siteRegistry.register(merged);
+          auditLedger.record({ title: `Updated site adapter: ${adapter.name}`, causalLink: `Domains: ${adapter.domains.join(', ')}`, layer: 'L1' });
+          return sendJson(res, 200, { ok: true, adapter });
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: err.message });
+        }
+      }
       if (pathname.startsWith('/api/intelligence/adapters/') && method === 'DELETE') {
         const perm = checkPermission(CAPABILITIES.DELETE);
         if (!perm.allowed) return sendJson(res, 403, { ok: false, error: perm.reason });
@@ -1215,7 +1396,12 @@ export async function defineAgentMineApp(spec = {}) {
           taskName: 'site_intelligence:extract',
           l1Fn: () => ({ handled: true, result: extractSiteIntelligence(snapshot, { url: body.url || '', title: body.title || '', registry: siteRegistry }) }),
         });
-        return sendJson(res, 200, { ok: true, layer: result.layer, ...result.result });
+        return sendJson(res, 200, {
+          ...result.result,
+          ok: true,
+          blocked: Boolean(result.result?.obstacle?.blocked),
+          layer: result.layer,
+        });
       }
       if (pathname === '/api/intelligence/series' && method === 'POST') {
         const perm = checkPermission(CAPABILITIES.WRITE);
@@ -1228,6 +1414,16 @@ export async function defineAgentMineApp(spec = {}) {
         } catch (err) {
           return sendJson(res, 400, { ok: false, error: err.message });
         }
+      }
+      if (pathname.startsWith('/api/intelligence/series/') && method === 'DELETE') {
+        const perm = checkPermission(CAPABILITIES.DELETE);
+        if (!perm.allowed) return sendJson(res, 403, { ok: false, error: perm.reason });
+        const id = decodeURIComponent(pathname.slice('/api/intelligence/series/'.length));
+        const removed = tracker.deleteEntity(id);
+        if (removed) {
+          auditLedger.record({ title: `Deleted tracked entity: ${id}`, causalLink: 'Site Intelligence', layer: 'L1' });
+        }
+        return sendJson(res, removed ? 200 : 404, { ok: removed, id });
       }
 
       // Streamable HTTP MCP endpoint (auto-exposes every collection + Site Intel + Telemetry)
