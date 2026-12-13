@@ -1,0 +1,14 @@
+{
+  "name": "@agentmine/permission-graph",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Layer-1 ($0) Filesystem-Graph Permission Engine: Folders, Shared Folders, DAG Links, Backlinks, .env-style Provider Key Inheritance, Permission Sentences, Smart Views, Templates, and Cascading Pause.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}

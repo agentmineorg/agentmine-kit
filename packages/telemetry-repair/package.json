@@ -1,0 +1,17 @@
+{
+  "name": "@agentmine/telemetry-repair",
+  "version": "1.0.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Zero-dependency modular telemetry, resource monitor, UX friction detector (rage/dead clicks, slow flows, tab evictions), and batched multi-agent auto-repair dispatcher (Antigravity, Disk Inbox, CLI, Webhook). Fully strip-at-build-time for Chrome Web Store releases.",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./client": "./src/client.mjs",
+    "./batcher": "./src/repair-batcher.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}
