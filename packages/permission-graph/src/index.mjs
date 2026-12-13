@@ -71,9 +71,69 @@ export function normalizeSiteDomain(raw = '') {
   }
 }
 
-export function createEmptyGraph(rootName = 'Personal') {
+export const STANDARD_FOLDERS = Object.freeze([
+  { id: 'fld_sys_projects', slug: 'projects', name: 'projects', purpose: 'projects', description: 'Permission rules and project workflows' },
+  { id: 'fld_sys_sites', slug: 'sites', name: 'sites', purpose: 'sites', description: 'Reusable website groups and allowed domains' },
+  { id: 'fld_sys_ai', slug: 'ai', name: 'ai', purpose: 'ai', description: 'AI model connections and fallback priority chain' },
+  { id: 'fld_sys_templates', slug: 'templates', name: 'templates', purpose: 'templates', description: 'Reusable starter folder templates' },
+]);
+
+export function isSystemFolder(folder) {
+  if (!folder) return false;
+  return folder.id === 'fld_root' || folder.parentId === null || Boolean(folder.system);
+}
+
+export function ensureStandardTree(graph) {
+  if (!graph || !Array.isArray(graph.folders)) return graph;
   const now = new Date().toISOString();
-  return {
+  const rootId = graph.rootFolderId || 'fld_root';
+  for (const spec of STANDARD_FOLDERS) {
+    let existing = graph.folders.find(
+      (f) => f.id === spec.id || (f.parentId === rootId && String(f.slug || f.name || '').toLowerCase() === spec.slug)
+    );
+    if (!existing) {
+      graph.folders.push({
+        id: spec.id,
+        parentId: rootId,
+        name: spec.name,
+        slug: spec.slug,
+        purpose: spec.purpose,
+        description: spec.description,
+        system: true,
+        shared: false,
+        paused: false,
+        defaultBrowserId: '',
+        defaultTtlHours: null,
+        members: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+    } else {
+      existing.system = true;
+      existing.slug = spec.slug;
+      existing.purpose = spec.purpose;
+      if (!existing.description) existing.description = spec.description;
+    }
+  }
+  return graph;
+}
+
+export function getStandardFolder(graph, slug) {
+  if (!graph?.folders) return null;
+  const clean = String(slug || '').toLowerCase();
+  return (
+    graph.folders.find((f) => f.slug === clean || f.purpose === clean || f.id === `fld_sys_${clean}`) || null
+  );
+}
+
+export function getFolderPath(graph, folderId) {
+  const chain = getFolderAncestors(graph, folderId).reverse();
+  return chain;
+}
+
+export function createEmptyGraph(rootName = 'Root', { standardTree = false } = {}) {
+  const now = new Date().toISOString();
+  const graph = {
     version: 3,
     rootFolderId: 'fld_root',
     globalPaused: false,
@@ -81,7 +141,8 @@ export function createEmptyGraph(rootName = 'Personal') {
       {
         id: 'fld_root',
         parentId: null,
-        name: String(rootName || 'Personal'),
+        name: String(rootName || 'Root'),
+        system: true,
         shared: false,
         paused: false,
         defaultBrowserId: '',
@@ -95,11 +156,13 @@ export function createEmptyGraph(rootName = 'Personal') {
     links: [],
     rules: [],
   };
+  if (standardTree) ensureStandardTree(graph);
+  return graph;
 }
 
-export function ensureGraph(input, rootName = 'Personal') {
+export function ensureGraph(input, rootName = 'Root', { standardTree = false } = {}) {
   if (!input || typeof input !== 'object' || !Array.isArray(input.folders)) {
-    return createEmptyGraph(rootName);
+    return createEmptyGraph(rootName, { standardTree });
   }
   const graph = {
     version: 3,
@@ -108,14 +171,23 @@ export function ensureGraph(input, rootName = 'Personal') {
     folders: Array.isArray(input.folders) ? input.folders.map((f) => ({ ...f, members: Array.isArray(f.members) ? [...f.members] : [] })) : [],
     items: Array.isArray(input.items) ? input.items.map((it) => ({ ...it, meta: { ...(it.meta || {}) } })) : [],
     links: Array.isArray(input.links) ? input.links.map((l) => ({ ...l })) : [],
-    rules: Array.isArray(input.rules) ? input.rules.map((r) => ({ ...r, siteRefs: Array.isArray(r.siteRefs) ? r.siteRefs.map((s) => ({ ...s })) : [] })) : [],
+    rules: Array.isArray(input.rules)
+      ? input.rules.map((r) => ({
+          ...r,
+          actors: Array.isArray(r.actors) ? r.actors.map((a) => ({ ...a })) : undefined,
+          actions: Array.isArray(r.actions) ? [...r.actions] : undefined,
+          siteRefs: Array.isArray(r.siteRefs) ? r.siteRefs.map((s) => ({ ...s })) : [],
+          executionStats: r.executionStats ? { ...r.executionStats, recentRuns: Array.isArray(r.executionStats.recentRuns) ? [...r.executionStats.recentRuns] : [] } : undefined,
+        }))
+      : [],
   };
   if (!graph.folders.some((f) => f.id === graph.rootFolderId)) {
     const now = new Date().toISOString();
     graph.folders.unshift({
       id: graph.rootFolderId,
       parentId: null,
-      name: String(rootName || 'Personal'),
+      name: String(rootName || 'Root'),
+      system: true,
       shared: false,
       paused: false,
       defaultBrowserId: '',
@@ -124,7 +196,11 @@ export function ensureGraph(input, rootName = 'Personal') {
       createdAt: now,
       updatedAt: now,
     });
+  } else {
+    const root = graph.folders.find((f) => f.id === graph.rootFolderId);
+    if (root) root.system = true;
   }
+  if (standardTree) ensureStandardTree(graph);
   return graph;
 }
 
@@ -331,9 +407,26 @@ export function createLink(graph, { folderId, targetType, targetId, label = '', 
 
 export function createRule(graph, input = {}) {
   const targetFolderId = input.folderId && getFolderById(graph, input.folderId) ? input.folderId : graph.rootFolderId;
-  const action = Object.values(RULE_ACTIONS).includes(input.action) ? input.action : RULE_ACTIONS.DRAFT;
+  const actionRank = [RULE_ACTIONS.READ, RULE_ACTIONS.DRAFT, RULE_ACTIONS.ACT, RULE_ACTIONS.PUBLISH];
+  const rawActions = Array.isArray(input.actions) && input.actions.length
+    ? [...new Set(input.actions.filter((a) => Object.values(RULE_ACTIONS).includes(a)))]
+    : [Object.values(RULE_ACTIONS).includes(input.action) ? input.action : RULE_ACTIONS.DRAFT];
+  const actions = rawActions.length ? rawActions : [RULE_ACTIONS.DRAFT];
+  const primaryAction = actions.reduce(
+    (best, cur) => (actionRank.indexOf(cur) > actionRank.indexOf(best) ? cur : best),
+    actions[0]
+  );
   const oversight = input.oversight === OVERSIGHT_MODES.AUTO ? OVERSIGHT_MODES.AUTO : OVERSIGHT_MODES.ASK;
   const now = new Date().toISOString();
+
+  const rawActors = Array.isArray(input.actors) && input.actors.length
+    ? input.actors.filter((a) => a && (a.label || a.id))
+    : [input.actorRef || { kind: 'assistant', id: 'builtin-assistant', label: 'Assistant' }];
+  const actors = rawActors.map((a) => ({
+    kind: a.kind || 'app',
+    id: String(a.id || a.label || 'assistant'),
+    label: String(a.label || a.id || 'Assistant').slice(0, 60),
+  }));
 
   const rawSites = Array.isArray(input.siteRefs) ? input.siteRefs : [];
   const siteRefs = rawSites
@@ -356,8 +449,10 @@ export function createRule(graph, input = {}) {
   const rule = {
     id: input.id || genId('rul'),
     folderId: targetFolderId,
-    actorRef: input.actorRef || { kind: 'assistant', id: 'builtin-assistant', label: 'Assistant' },
-    action,
+    actorRef: actors[0],
+    actors,
+    action: primaryAction,
+    actions,
     oversight,
     siteRefs,
     mediaRef: input.mediaRef || null,
@@ -369,6 +464,7 @@ export function createRule(graph, input = {}) {
     paused: Boolean(input.paused),
     lastRunAt: input.lastRunAt || null,
     runCount: Number(input.runCount || 0),
+    executionStats: input.executionStats || { l1Runs: 0, l2Runs: 0, l3Runs: 0, totalCostUsd: 0, lastLayer: null, lastError: null, recentRuns: [] },
     createdAt: now,
     updatedAt: now,
   };
@@ -469,11 +565,27 @@ export function resolveProviderChain(graph, folderId, preferredKeyId = null) {
     }
   }
 
-  // Also allow an explicit preferredKeyId from anywhere in the ancestor chain to be promoted to #1
+  // Fallback to protected /ai directory when no folder-local AI models are attached
+  if (keys.length === 0) {
+    const aiDir = getStandardFolder(graph, 'ai');
+    if (aiDir && !ancestors.some((a) => a.id === aiDir.id)) {
+      const aiKeys = graph.items
+        .filter((it) => it.folderId === aiDir.id && it.type === NODE_TYPES.KEY && !it.meta?.disabled)
+        .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
+      if (aiKeys.length > 0) {
+        sourceFolder = aiDir;
+        keys = aiKeys;
+      }
+    }
+  }
+
+  // Also allow an explicit preferredKeyId from anywhere in the ancestor chain or /ai to be promoted to #1
   if (preferredKeyId) {
-    const ancestorIds = new Set(ancestors.map((f) => f.id));
+    const allowedIds = new Set(ancestors.map((f) => f.id));
+    const aiDir = getStandardFolder(graph, 'ai');
+    if (aiDir) allowedIds.add(aiDir.id);
     const preferred = graph.items.find(
-      (it) => it.id === preferredKeyId && it.type === NODE_TYPES.KEY && ancestorIds.has(it.folderId) && !it.meta?.disabled
+      (it) => it.id === preferredKeyId && it.type === NODE_TYPES.KEY && allowedIds.has(it.folderId) && !it.meta?.disabled
     );
     if (preferred) {
       keys = [preferred, ...keys.filter((k) => k.id !== preferred.id)];
@@ -507,22 +619,25 @@ export function resolveProviderChain(graph, folderId, preferredKeyId = null) {
 /**
  * Computes human-readable action summary for a Permission Sentence.
  */
-export function describeRuleAction(action, oversight) {
-  const verb =
-    action === RULE_ACTIONS.READ
-      ? 'Read only'
-      : action === RULE_ACTIONS.DRAFT
+export function describeRuleAction(action, oversight, actions = null) {
+  const labelFor = (a) =>
+    a === RULE_ACTIONS.READ
+      ? 'Read'
+      : a === RULE_ACTIONS.DRAFT
         ? 'Draft'
-        : action === RULE_ACTIONS.ACT
+        : a === RULE_ACTIONS.ACT
           ? 'Click & Automate'
           : 'Schedule & Publish';
-  if (action === RULE_ACTIONS.READ) return verb;
-  return oversight === OVERSIGHT_MODES.AUTO ? `${verb} · Auto` : `${verb} · Ask first`;
+  const list = Array.isArray(actions) && actions.length > 0 ? actions : [action];
+  const verb = list.length === 1 && list[0] === RULE_ACTIONS.READ ? 'Read only' : list.map(labelFor).join(' + ');
+  if (list.length === 1 && list[0] === RULE_ACTIONS.READ) return verb;
+  return oversight === OVERSIGHT_MODES.AUTO ? `${verb} (Auto)` : `${verb} (Ask first)`;
 }
 
 export function formatRuleSentence(graph, rule) {
-  const actor = rule.actorRef?.label || 'Assistant';
-  const actionText = describeRuleAction(rule.action, rule.oversight);
+  const actorList = Array.isArray(rule.actors) && rule.actors.length > 0 ? rule.actors : [rule.actorRef || { label: 'Assistant' }];
+  const actor = actorList.map((a) => a?.label || a?.id || 'Assistant').join(', ');
+  const actionText = describeRuleAction(rule.action, rule.oversight, rule.actions);
   const resolvedSites = resolveRuleSites(graph, rule);
   const siteSummary =
     (rule.siteRefs || []).length > 0
@@ -564,13 +679,20 @@ export function projectView(graph, viewMode = VIEW_MODES.BY_FOLDER) {
     for (const f of graph.folders) {
       const fRules = graph.rules.filter((r) => r.folderId === f.id);
       const fItems = graph.items.filter((it) => it.folderId === f.id);
+      const fSites = fItems.filter((it) => it.type === NODE_TYPES.SITE);
+      const fAi = fItems.filter((it) => it.type === NODE_TYPES.KEY);
       const fLinks = graph.links.filter((l) => l.folderId === f.id);
       const providers = resolveProviderChain(graph, f.id);
+      const parts = [];
+      if (fRules.length) parts.push(`${fRules.length} rule${fRules.length === 1 ? '' : 's'}`);
+      if (fSites.length) parts.push(`${fSites.length} site${fSites.length === 1 ? '' : 's'}`);
+      if (fAi.length) parts.push(`${fAi.length} AI model${fAi.length === 1 ? '' : 's'}`);
+      if (fLinks.length) parts.push(`${fLinks.length} shortcut${fLinks.length === 1 ? '' : 's'}`);
       buckets.set(f.id, {
         id: f.id,
         folder: f,
         title: f.name,
-        subtitle: `${fRules.length} rule${fRules.length === 1 ? '' : 's'} · ${fItems.length} item${fItems.length === 1 ? '' : 's'} · ${fLinks.length} link${fLinks.length === 1 ? '' : 's'}`,
+        subtitle: parts.length ? parts.join(' · ') : 'Empty folder',
         paused: isFolderEffectivelyPaused(graph, f.id),
         shared: Boolean(f.shared),
         providers,
@@ -587,8 +709,11 @@ export function projectView(graph, viewMode = VIEW_MODES.BY_FOLDER) {
       const active = isRuleEffectivelyActive(graph, r);
       addTo(active ? 'active' : 'paused', active ? 'Active Rules' : 'Paused or Expired', '', r);
     } else if (viewMode === VIEW_MODES.BY_APP) {
-      const key = r.actorRef?.id || r.actorRef?.label || 'assistant';
-      addTo(key, r.actorRef?.label || 'Assistant', r.actorRef?.kind || 'app', r);
+      const actors = Array.isArray(r.actors) && r.actors.length ? r.actors : [r.actorRef || { id: 'assistant', label: 'Assistant', kind: 'app' }];
+      for (const a of actors) {
+        const key = a?.id || a?.label || 'assistant';
+        addTo(key, a?.label || 'Assistant', a?.kind || 'app', r);
+      }
     } else if (viewMode === VIEW_MODES.BY_BROWSER) {
       const key = r.browserRef?.id || 'this-browser';
       addTo(key, r.browserRef?.label || 'This Browser', 'browser', r);
@@ -707,8 +832,14 @@ export function applyTemplate(graph, templateId, { activeDomain = '', parentFold
   const tpl = BUILTIN_TEMPLATES.find((t) => t.id === templateId);
   if (!tpl) throw new Error(`Unknown template: ${templateId}`);
 
+  const defaultParent =
+    parentFolderId ||
+    (!tpl.action && getStandardFolder(graph, 'sites')?.id) ||
+    getStandardFolder(graph, 'projects')?.id ||
+    graph.rootFolderId;
+
   const folder = createFolder(graph, {
-    parentId: parentFolderId || graph.rootFolderId,
+    parentId: defaultParent,
     name: tpl.folderName,
     shared: Boolean(tpl.shared),
   });
@@ -763,17 +894,18 @@ export function applyTemplate(graph, templateId, { activeDomain = '', parentFold
 }
 
 /**
- * Non-destructive migration helper: ensures existing v2.5 site policies appear as site items in root folder.
+ * Non-destructive migration helper: ensures existing v2.5 site policies appear as site items in /sites (or root if flat).
  */
 export function syncLegacyPoliciesIntoGraph(graph, policies = []) {
   const existingDomains = new Set(
     graph.items.filter((it) => it.type === NODE_TYPES.SITE).map((it) => normalizeSiteDomain(it.meta?.domain || it.name))
   );
+  const targetFolderId = getStandardFolder(graph, 'sites')?.id || graph.rootFolderId;
   for (const p of policies) {
     const domain = normalizeSiteDomain(p?.domain || '');
     if (!domain || existingDomains.has(domain)) continue;
     createItem(graph, {
-      folderId: graph.rootFolderId,
+      folderId: targetFolderId,
       type: NODE_TYPES.SITE,
       name: domain,
       meta: { domain, level: p.level || 'confirm', enabled: p.enabled !== false },
@@ -781,4 +913,137 @@ export function syncLegacyPoliciesIntoGraph(graph, policies = []) {
     existingDomains.add(domain);
   }
   return graph;
+}
+
+/**
+ * Layer-1 ($0) Deterministic Graph Organization Audit — detects chaos before it spreads.
+ */
+export function auditGraphOrganization(graph, nowMs = Date.now()) {
+  const issues = [];
+  if (!graph || !Array.isArray(graph.folders)) return { issues, clean: true };
+
+  // 1. Missing standard Linux-style directories
+  for (const spec of STANDARD_FOLDERS) {
+    if (!getStandardFolder(graph, spec.slug)) {
+      issues.push({ code: 'MISSING_STANDARD_DIR', severity: 'info', slug: spec.slug, message: `Missing standard /${spec.slug} directory` });
+    }
+  }
+
+  // 2. Loose items sitting directly in Root instead of /sites or /ai
+  for (const it of graph.items || []) {
+    if (it.folderId === graph.rootFolderId && it.type === NODE_TYPES.SITE) {
+      issues.push({ code: 'MISPLACED_SITE', severity: 'warn', itemId: it.id, message: `Site "${it.meta?.domain || it.name}" at Root belongs in /sites` });
+    }
+    if (it.folderId === graph.rootFolderId && it.type === NODE_TYPES.KEY) {
+      issues.push({ code: 'MISPLACED_AI_MODEL', severity: 'warn', itemId: it.id, message: `AI Model "${it.meta?.label || it.name}" at Root belongs in /ai` });
+    }
+  }
+
+  // 3. Loose rules sitting directly in Root instead of /projects
+  for (const r of graph.rules || []) {
+    if (r.folderId === graph.rootFolderId) {
+      issues.push({ code: 'MISPLACED_RULE', severity: 'warn', ruleId: r.id, message: `Rule "${r.id}" at Root belongs in /projects` });
+    }
+    if (isRuleExpired(r, nowMs) && !r.paused) {
+      issues.push({ code: 'EXPIRED_RULE', severity: 'warn', ruleId: r.id, message: `Rule "${r.id}" has expired and should be paused` });
+    }
+  }
+
+  // 4. Duplicate site domains inside the same folder
+  const seenSites = new Set();
+  for (const it of graph.items || []) {
+    if (it.type !== NODE_TYPES.SITE) continue;
+    const key = `${it.folderId}::${normalizeSiteDomain(it.meta?.domain || it.name)}`;
+    if (seenSites.has(key)) {
+      issues.push({ code: 'DUPLICATE_SITE', severity: 'warn', itemId: it.id, message: `Duplicate site "${it.meta?.domain || it.name}" in folder` });
+    } else {
+      seenSites.add(key);
+    }
+  }
+
+  // 5. Empty non-system user folders (0 children, 0 items, 0 rules, 0 links, 0 members)
+  for (const f of graph.folders || []) {
+    if (isSystemFolder(f) || f.shared || (f.members && f.members.length > 0)) continue;
+    const hasChild = graph.folders.some((c) => c.parentId === f.id);
+    const hasItems = (graph.items || []).some((it) => it.folderId === f.id);
+    const hasRules = (graph.rules || []).some((r) => r.folderId === f.id);
+    const hasLinks = (graph.links || []).some((l) => l.folderId === f.id || l.targetId === f.id);
+    if (!hasChild && !hasItems && !hasRules && !hasLinks) {
+      issues.push({ code: 'EMPTY_FOLDER', severity: 'info', folderId: f.id, message: `Empty folder "${f.name}" has no rules or sites` });
+    }
+  }
+
+  return { issues, clean: issues.length === 0 };
+}
+
+/**
+ * Layer-1 ($0) Deterministic Auto-Organizer — enforces Linux-style folder hygiene safely (never deletes user folders unless pruneEmpty=true).
+ */
+export function autoOrganizeGraph(graph, { pruneEmpty = false, nowMs = Date.now() } = {}) {
+  ensureStandardTree(graph);
+  const actions = [];
+  const sitesDir = getStandardFolder(graph, 'sites');
+  const aiDir = getStandardFolder(graph, 'ai');
+  const projectsDir = getStandardFolder(graph, 'projects');
+
+  // 1. File loose root sites -> /sites, loose root AI models -> /ai
+  for (const it of graph.items || []) {
+    if (it.folderId === graph.rootFolderId && it.type === NODE_TYPES.SITE && sitesDir) {
+      it.folderId = sitesDir.id;
+      actions.push(`Moved site ${it.meta?.domain || it.name} -> /sites`);
+    } else if (it.folderId === graph.rootFolderId && it.type === NODE_TYPES.KEY && aiDir) {
+      it.folderId = aiDir.id;
+      actions.push(`Moved AI model ${it.meta?.label || it.name} -> /ai`);
+    }
+  }
+
+  // 2. File loose root rules -> /projects and pause expired rules
+  for (const r of graph.rules || []) {
+    if (r.folderId === graph.rootFolderId && projectsDir) {
+      r.folderId = projectsDir.id;
+      actions.push(`Moved rule ${r.id} -> /projects`);
+    }
+    if (isRuleExpired(r, nowMs) && !r.paused) {
+      r.paused = true;
+      actions.push(`Paused expired rule ${r.id}`);
+    }
+  }
+
+  // 3. Deduplicate identical sites in the same folder
+  const seenSites = new Set();
+  const dedupedItems = [];
+  for (const it of graph.items || []) {
+    if (it.type === NODE_TYPES.SITE) {
+      const key = `${it.folderId}::${normalizeSiteDomain(it.meta?.domain || it.name)}`;
+      if (seenSites.has(key)) {
+        actions.push(`Removed duplicate site ${it.meta?.domain || it.name}`);
+        continue;
+      }
+      seenSites.add(key);
+    }
+    dedupedItems.push(it);
+  }
+  graph.items = dedupedItems;
+
+  // 4. Optional empty-folder prune (never touches system or shared folders)
+  if (pruneEmpty) {
+    const audit = auditGraphOrganization(graph, nowMs);
+    const emptyIds = new Set(audit.issues.filter((i) => i.code === 'EMPTY_FOLDER').map((i) => i.folderId));
+    if (emptyIds.size) {
+      graph.folders = graph.folders.filter((f) => {
+        if (emptyIds.has(f.id) && !isSystemFolder(f)) {
+          actions.push(`Removed empty folder "${f.name}"`);
+          return false;
+        }
+        return true;
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    fixedCount: actions.length,
+    actions,
+    auditAfter: auditGraphOrganization(graph, nowMs),
+  };
 }
