@@ -65,6 +65,8 @@ export function createDataGrid(container, config = {}) {
   const getRowId = typeof config.getRowId === 'function' ? config.getRowId : (row, idx) => String(row?.id ?? idx);
   const canSelectRow = typeof config.canSelectRow === 'function' ? config.canSelectRow : () => true;
   const renderRow = typeof config.renderRow === 'function' ? config.renderRow : null;
+  const rowActionsFn = typeof config.rowActions === 'function' ? config.rowActions : (Array.isArray(config.rowActions) ? () => config.rowActions : null);
+  const rowActionsLabel = config.rowActionsLabel || 'Acciones';
   const crud = config.crud && typeof config.crud === 'object' ? config.crud : null;
   const editableColumns = columns.filter((c) => c.editable !== false && !['id', 'createdAt', 'updatedAt'].includes(c.key));
   const bulkActions = Array.isArray(config.bulkActions) ? [...config.bulkActions] : [];
@@ -1195,6 +1197,26 @@ export function createDataGrid(container, config = {}) {
             actionsRow.append(safeZone, dangerZone);
             card.appendChild(actionsRow);
           }
+          if (rowActionsFn) {
+            const acts = (rowActionsFn(row) || []).filter(Boolean);
+            if (acts.length) {
+              const rowA = document.createElement('div');
+              rowA.className = 'ag-row-actions';
+              const safe = document.createElement('div'); safe.className = 'ag-row-actions-safe';
+              const danger = document.createElement('div'); danger.className = 'ag-row-actions-danger';
+              for (const a of acts) {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'ag-btn ag-btn-sm' + (a.danger ? ' ag-btn-danger' : '');
+                b.textContent = a.label;
+                if (a.title) b.title = a.title;
+                b.addEventListener('click', (e) => { e.stopPropagation(); a.onClick(row); });
+                (a.danger ? danger : safe).appendChild(b);
+              }
+              rowA.append(safe, danger);
+              card.appendChild(rowA);
+            }
+          }
 
           return card;
         };
@@ -1225,10 +1247,16 @@ export function createDataGrid(container, config = {}) {
             th.appendChild(sortBtn);
             trH.appendChild(th);
           }
+          if (rowActionsFn) {
+            const thA = document.createElement('th');
+            thA.textContent = rowActionsLabel;
+            trH.appendChild(thA);
+          }
           thead.appendChild(trH);
           const tbody = document.createElement('tbody');
           for (const row of rowsToShow) {
             const tr = document.createElement('tr');
+            if (rowActionsFn) tr.dataset.rowId = String(getRowId(row));
             for (const col of visCols) {
               const td = document.createElement('td');
               const rawVal = row[col.key];
@@ -1248,6 +1276,21 @@ export function createDataGrid(container, config = {}) {
                 td.textContent = txt;
               }
               tr.appendChild(td);
+            }
+            if (rowActionsFn) {
+              const tdA = document.createElement('td');
+              tdA.className = 'ag-cell-actions';
+              for (const a of (rowActionsFn(row) || [])) {
+                if (!a) continue;
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'ag-btn ag-btn-sm' + (a.danger ? ' ag-btn-danger' : '');
+                b.textContent = a.label;
+                if (a.title) b.title = a.title;
+                b.addEventListener('click', (e) => { e.stopPropagation(); a.onClick(row); });
+                tdA.appendChild(b);
+              }
+              tr.appendChild(tdA);
             }
             tbody.appendChild(tr);
           }

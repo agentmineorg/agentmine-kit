@@ -641,3 +641,8 @@
 .ag-th-sort:hover {
   color: var(--accent, #1d9bf0);
 }
+
+/* row actions inside table view */
+.ag-cell-actions { white-space: nowrap; }
+.ag-cell-actions .ag-btn { margin-right: 4px; margin-bottom: 2px; }
+.ag-btn-sm { padding: 3px 8px; font-size: 10.5px; }
