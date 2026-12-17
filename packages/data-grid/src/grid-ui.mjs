@@ -1431,23 +1431,48 @@ export function createDataGrid(container, config = {}) {
         nav.appendChild(makeNavBtn('›', r.page + 1, r.page >= r.totalPages, 'Next page'));
         nav.appendChild(makeNavBtn('»', r.totalPages, r.page >= r.totalPages, 'Last page'));
 
-        const sizeSel = document.createElement('select');
-        sizeSel.className = 'ag-page-size';
-        sizeSel.setAttribute('aria-label', 'Items per page');
-        for (const sz of pageSizes) {
+        const sizeWrap = document.createElement('span');
+        sizeWrap.className = 'ag-page-size-wrap';
+        const listId = `ag-ps-${Math.random().toString(36).slice(2, 8)}`;
+        const sizeList = document.createElement('datalist');
+        sizeList.id = listId;
+        for (const sz of Array.from(new Set([...pageSizes, 25, 50, 100])).sort((a, b) => a - b)) {
           const o = document.createElement('option');
           o.value = String(sz);
-          o.textContent = `${sz}/pg`;
-          if (sz === state.pageSize) o.selected = true;
-          sizeSel.appendChild(o);
+          sizeList.appendChild(o);
         }
-        sizeSel.addEventListener('change', () => {
-          state.pageSize = Number(sizeSel.value) || pageSizes[0];
+        const sizeInput = document.createElement('input');
+        sizeInput.type = 'number';
+        sizeInput.className = 'ag-page-size ag-page-input';
+        sizeInput.min = '1';
+        sizeInput.max = '500';
+        sizeInput.step = '1';
+        sizeInput.inputMode = 'numeric';
+        sizeInput.setAttribute('list', listId);
+        sizeInput.setAttribute('aria-label', 'Items per page');
+        sizeInput.value = String(state.pageSize);
+        const applyPageSize = () => {
+          const parsed = Math.floor(Number(sizeInput.value));
+          const next = Number.isFinite(parsed) && parsed >= 1 ? Math.min(500, parsed) : pageSizes[0];
+          sizeInput.value = String(next);
+          if (next === state.pageSize) return;
+          state.pageSize = next;
           state.page = 1;
           if (state.serverMode) emitQuery(true);
           renderDynamicSlots();
+        };
+        sizeInput.addEventListener('change', applyPageSize);
+        sizeInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applyPageSize();
+          }
         });
-        nav.appendChild(sizeSel);
+        const sizeSuffix = document.createElement('span');
+        sizeSuffix.className = 'ag-page-of';
+        sizeSuffix.textContent = '/pg';
+        sizeWrap.append(sizeInput, sizeSuffix, sizeList);
+        nav.appendChild(sizeWrap);
 
         foot.appendChild(nav);
         footerSlot.appendChild(foot);
