@@ -65,6 +65,25 @@ function describeFilterValue(col, v) {
   return String(v);
 }
 
+function renderLongTextBlock(text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'ag-longtext-wrap';
+  const body = document.createElement('div');
+  body.className = 'ag-longtext-body clamped';
+  body.textContent = text;
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'ag-longtext-toggle';
+  toggle.textContent = 'More';
+  toggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isClamped = body.classList.toggle('clamped');
+    toggle.textContent = isClamped ? 'More' : 'Less';
+  });
+  wrap.append(body, toggle);
+  return wrap;
+}
+
 export function createDataGrid(container, config = {}) {
   const columns = Array.isArray(config.columns) ? config.columns : [];
   const colByKey = new Map(columns.map((c) => [c.key, c]));
@@ -1398,8 +1417,9 @@ export function createDataGrid(container, config = {}) {
                 formatted = new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
               }
             }
+            const isLong = Boolean(col.longText || col.type === 'longtext') || formatted.length > 110;
             const item = document.createElement('div');
-            item.className = `ag-kv-item${col.wide ? ' ag-kv-wide' : ''}`;
+            item.className = `ag-kv-item${col.wide || isLong ? ' ag-kv-wide' : ''}`;
 
             const dt = document.createElement('dt');
             dt.className = 'ag-kv-label';
@@ -1414,6 +1434,8 @@ export function createDataGrid(container, config = {}) {
               btn.setAttribute('data-open-pkg-name', formatted);
               btn.textContent = formatted;
               dd.appendChild(btn);
+            } else if (isLong && formatted.length > 70) {
+              dd.appendChild(renderLongTextBlock(formatted));
             } else {
               dd.textContent = formatted;
             }
@@ -1573,6 +1595,8 @@ export function createDataGrid(container, config = {}) {
                 const hit = col.options.find((o) => String(typeof o === 'object' ? o.value : o) === txt);
                 if (hit && typeof hit === 'object' && hit.label) txt = hit.label;
               }
+              const isLong = Boolean(col.longText || col.type === 'longtext') || txt.length > 110;
+              if (isLong) td.className = 'ag-td-longtext';
               if (txt.startsWith('@agentmine/')) {
                 const btn = document.createElement('button');
                 btn.type = 'button';
@@ -1580,6 +1604,8 @@ export function createDataGrid(container, config = {}) {
                 btn.setAttribute('data-open-pkg-name', txt);
                 btn.textContent = txt;
                 td.appendChild(btn);
+              } else if (isLong && txt.length > 70) {
+                td.appendChild(renderLongTextBlock(txt));
               } else {
                 td.textContent = txt;
               }

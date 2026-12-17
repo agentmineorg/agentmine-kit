@@ -597,6 +597,38 @@
   }
 }
 
+.ag-longtext-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.ag-longtext-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.4;
+  font-weight: 400;
+}
+.ag-longtext-body.clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ag-longtext-toggle {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent, #1d9bf0);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ag-td-longtext {
+  min-width: 180px;
+  max-width: 280px;
+}
+
 .ag-save-view-row {
   display: flex;
   align-items: center;
