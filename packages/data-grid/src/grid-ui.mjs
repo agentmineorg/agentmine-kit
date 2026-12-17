@@ -1229,6 +1229,12 @@ export function createDataGrid(container, config = {}) {
           tbl.className = 'ag-sql-table';
           const thead = document.createElement('thead');
           const trH = document.createElement('tr');
+          if (hasBulkControls) {
+            const thSel = document.createElement('th');
+            thSel.style.width = '32px';
+            thSel.setAttribute('aria-label', 'Select');
+            trH.appendChild(thSel);
+          }
           for (const col of visCols) {
             const th = document.createElement('th');
             const activeSort = state.sorts.find((s) => s.key === col.key);
@@ -1254,9 +1260,28 @@ export function createDataGrid(container, config = {}) {
           }
           thead.appendChild(trH);
           const tbody = document.createElement('tbody');
-          for (const row of rowsToShow) {
+          rowsToShow.forEach((row, idx) => {
             const tr = document.createElement('tr');
-            if (rowActionsFn) tr.dataset.rowId = String(getRowId(row));
+            const id = getRowId(row, idx);
+            if (rowActionsFn) tr.dataset.rowId = String(id);
+            if (hasBulkControls) {
+              const tdSel = document.createElement('td');
+              tdSel.style.width = '32px';
+              if (canSelectRow(row, idx)) {
+                const chk = document.createElement('input');
+                chk.type = 'checkbox';
+                chk.className = 'ag-row-check';
+                chk.checked = state.selectedIds.has(id);
+                chk.setAttribute('aria-label', `Select row ${id}`);
+                chk.addEventListener('change', () => {
+                  if (chk.checked) state.selectedIds.add(id);
+                  else state.selectedIds.delete(id);
+                  render();
+                });
+                tdSel.appendChild(chk);
+              }
+              tr.appendChild(tdSel);
+            }
             for (const col of visCols) {
               const td = document.createElement('td');
               const rawVal = row[col.key];
@@ -1293,7 +1318,7 @@ export function createDataGrid(container, config = {}) {
               tr.appendChild(tdA);
             }
             tbody.appendChild(tr);
-          }
+          });
           tbl.append(thead, tbody);
           wrap.appendChild(tbl);
           return wrap;
