@@ -211,6 +211,14 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.dataGridCrudParityCheck) {
+    add(
+      'datagrid_single_and_batch_crud_parity',
+      Boolean(metrics.dataGridCrudParityCheck.ok),
+      String(metrics.dataGridCrudParityCheck.detail || '')
+    );
+  }
+
   if (metrics.inputStyleCheck) {
     add(
       'consistent_input_styling',
@@ -776,6 +784,39 @@ export async function auditLiveApp({
       };
     });
 
+    const dataGridCrudParityCheck = await page.evaluate(() => {
+      const grids = Array.from(document.querySelectorAll('.ag-grid'));
+      const offenders = [];
+      for (const grid of grids) {
+        const hostId = grid.parentElement?.id || 'unnamed-grid';
+        const rowBtns = Array.from(grid.querySelectorAll('.ag-body-slot button')).map((b) => (b.textContent || '').trim());
+        const hasDelete = rowBtns.some((t) => /^delete$/i.test(t));
+        const hasEdit = rowBtns.some((t) => /^(edit|modify|rename|reschedule)$/i.test(t));
+        const bulkBar = grid.querySelector('.ag-bulk-bar');
+        const bodySlot = grid.querySelector('.ag-body-slot');
+        if (hasDelete && !hasEdit) {
+          offenders.push(`${hostId}: has Delete row action without Edit button`);
+        }
+        if (hasDelete && !bulkBar) {
+          offenders.push(`${hostId}: has Delete row action without Batch CRUD bar (.ag-bulk-bar)`);
+        }
+        if (bulkBar && bodySlot) {
+          const bRect = bulkBar.getBoundingClientRect();
+          const tRect = bodySlot.getBoundingClientRect();
+          if (bRect.height > 0 && tRect.height > 0 && bRect.top + 2 < tRect.bottom - 2 && bRect.top < tRect.top) {
+            offenders.push(`${hostId}: Select all matching bar is above table body (must be at bottom)`);
+          }
+        }
+      }
+      return {
+        ok: offenders.length === 0,
+        detail:
+          offenders.length === 0
+            ? `grids=${grids.length}, all mutable tables have Edit + Batch CRUD at bottom`
+            : `CRUD parity violation: ${offenders.join(' | ')}`,
+      };
+    });
+
     const inputStyleCheck = await page.evaluate(() => {
       const inputs = Array.from(
         document.querySelectorAll('input[type="text"], input[type="url"], input[type="search"], input[type="password"], input[type="number"], textarea, select')
@@ -1037,6 +1078,7 @@ export async function auditLiveApp({
       ...(filterGroupsCheck ? { filterGroupsCheck } : {}),
       devJargonCheck,
       unassistedFormsCheck,
+      dataGridCrudParityCheck,
       inputStyleCheck,
       paginationCheck,
       ...(scrollChromeRevealCheck ? { scrollChromeRevealCheck } : {}),
