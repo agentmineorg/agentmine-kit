@@ -480,6 +480,35 @@
   font-size: 11px;
 }
 
+.ag-view-toggle {
+  display: inline-flex !important;
+}
+
+.ag-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+@media (max-width: 780px) {
+  .ag-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ag-grid > .ag-body-slot {
+    order: 1;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .ag-grid > .ag-bulk-slot { order: 2; }
+  .ag-grid > .ag-active-chips { order: 3; }
+  .ag-grid > .ag-footer-slot { order: 4; }
+  .ag-grid > .ag-drawer { order: 5; }
+  .ag-grid > .ag-toolbar { order: 6; }
+}
+
 .ag-page-size-wrap {
   display: inline-flex;
   align-items: center;
