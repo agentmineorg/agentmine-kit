@@ -2,6 +2,7 @@ export {
   runDataQuery,
   matchesColumnFilter,
   compareValues,
+  joinRelation,
   exportToCsv,
   exportToJson,
 } from './query-engine.mjs';

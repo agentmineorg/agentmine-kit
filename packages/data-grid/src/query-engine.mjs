@@ -72,7 +72,7 @@ export function matchesColumnFilter(rawVal, filter, type = 'text') {
     const cleanAllowed = allowed.map((v) => String(v ?? '').trim().toLowerCase()).filter(Boolean);
     if (cleanAllowed.length === 0) return true;
     const rawTokens = Array.isArray(rawVal)
-      ? rawVal.map((v) => String(v ?? '').trim().toLowerCase())
+      ? rawVal.map((v) => String(v ?? '').trim().toLowerCase()).filter(Boolean)
       : [
           String(rawVal ?? '').trim().toLowerCase(),
           ...String(rawVal ?? '')
@@ -80,7 +80,13 @@ export function matchesColumnFilter(rawVal, filter, type = 'text') {
             .map((s) => s.trim().toLowerCase())
             .filter(Boolean),
         ];
-    return rawTokens.some((v) => cleanAllowed.includes(v));
+    const EMPTY_SENTINELS = new Set(['', '—', '-', 'none', 'available', 'unassigned', 'null']);
+    const meaningfulTokens = rawTokens.filter((t) => !EMPTY_SENTINELS.has(t));
+    return cleanAllowed.some((want) => {
+      if (want === '__any__') return meaningfulTokens.length > 0;
+      if (want === '__none__') return meaningfulTokens.length === 0;
+      return rawTokens.includes(want);
+    });
   }
 
   if (type === 'boolean') {
@@ -291,6 +297,29 @@ function escapeCsvCell(val) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;
+}
+
+/**
+ * O(N + M) hash-map join helper to attach child rows (Table B) onto parent rows (Table A)
+ * in a single pass with ZERO N+1 queries.
+ */
+export function joinRelation(parentRows = [], childRows = [], { parentKey = 'id', childKey, as, mapChild = (c) => c } = {}) {
+  if (!childKey || !as) throw new Error('joinRelation requires childKey and as');
+  const grouped = new Map();
+  for (const child of Array.isArray(childRows) ? childRows : []) {
+    const k = child?.[childKey];
+    if (k == null) continue;
+    let arr = grouped.get(k);
+    if (!arr) {
+      arr = [];
+      grouped.set(k, arr);
+    }
+    arr.push(mapChild(child));
+  }
+  return (Array.isArray(parentRows) ? parentRows : []).map((parent) => ({
+    ...parent,
+    [as]: grouped.get(parent?.[parentKey]) || [],
+  }));
 }
 
 export function exportToCsv(rows = [], columns = []) {

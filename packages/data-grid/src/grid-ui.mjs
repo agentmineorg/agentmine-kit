@@ -38,9 +38,11 @@ function isFilterActive(v) {
 }
 
 function describeFilterValue(col, v) {
+  const fmt = (x) => (x === '__any__' ? 'Has any' : x === '__none__' ? 'None' : String(x));
   if (Array.isArray(v)) {
-    if (v.length <= 2) return v.join(', ');
-    return `${v.slice(0, 2).join(', ')} +${v.length - 2}`;
+    const labels = v.map(fmt);
+    if (labels.length <= 2) return labels.join(', ');
+    return `${labels.slice(0, 2).join(', ')} +${labels.length - 2}`;
   }
   if (typeof v === 'object' && !Array.isArray(v)) {
     if (v.lastMinutes) {
@@ -504,6 +506,13 @@ export function createDataGrid(container, config = {}) {
               value: String(typeof opt === 'object' ? opt.value : opt),
               label: String(typeof opt === 'object' ? opt.label : opt),
             }));
+            if (col.multiValue || col.relation) {
+              facetOptions = [
+                { value: '__any__', label: 'Has any' },
+                { value: '__none__', label: 'None' },
+                ...facetOptions,
+              ];
+            }
           } else if (col.type !== 'number' && col.type !== 'date' && col.type !== 'boolean' && col.facet !== false && state.rows.length >= 3) {
             const counts = new Map();
             for (const row of state.rows) {
