@@ -810,13 +810,13 @@ export function createDataGrid(container, config = {}) {
       root.appendChild(drawer);
     }
 
-    const bulkSlot = document.createElement('div');
-    bulkSlot.className = 'ag-bulk-slot';
     const bodySlot = document.createElement('div');
     bodySlot.className = 'ag-body-slot';
+    const bulkSlot = document.createElement('div');
+    bulkSlot.className = 'ag-bulk-slot';
     const footerSlot = document.createElement('div');
     footerSlot.className = 'ag-footer-slot';
-    root.append(bulkSlot, bodySlot, footerSlot);
+    root.append(bodySlot, bulkSlot, footerSlot);
     container.appendChild(root);
 
     function renderActiveChips() {
