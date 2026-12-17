@@ -219,6 +219,14 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  if (metrics.dataGridMobileLayoutCheck) {
+    add(
+      'datagrid_mobile_bottom_controls_layout',
+      Boolean(metrics.dataGridMobileLayoutCheck.ok),
+      String(metrics.dataGridMobileLayoutCheck.detail || '')
+    );
+  }
+
   if (metrics.inputStyleCheck) {
     add(
       'consistent_input_styling',
@@ -817,6 +825,59 @@ export async function auditLiveApp({
       };
     });
 
+    const dataGridMobileLayoutCheck = await page.evaluate(() => {
+      const isMobile = window.innerWidth <= 780;
+      const grids = Array.from(document.querySelectorAll('.ag-grid'));
+      const offenders = [];
+      for (const grid of grids) {
+        const gRect = grid.getBoundingClientRect();
+        if (gRect.height <= 0) continue;
+        const hostId = grid.parentElement?.id || 'unnamed-grid';
+        const bodySlot = grid.querySelector('.ag-body-slot');
+        const toolbar = grid.querySelector('.ag-toolbar');
+        const pane = grid.closest('.grid-pane') || grid;
+        const pRect = pane.getBoundingClientRect();
+
+        if (isMobile && bodySlot && grid.dataset.controlsPosition !== 'top') {
+          const bRect = bodySlot.getBoundingClientRect();
+          for (const sel of ['.ag-bulk-slot', '.ag-footer-slot', '.ag-chips-slot', '.ag-pills', '.ag-toolbar']) {
+            const el = grid.querySelector(sel);
+            if (!el) continue;
+            const r = el.getBoundingClientRect();
+            if (r.height > 2 && bRect.height > 2 && r.top + 2 < bRect.top) {
+              offenders.push(`${hostId}: ${sel} rendered above table body on mobile`);
+            }
+          }
+          if (toolbar) {
+            const tRect = toolbar.getBoundingClientRect();
+            const deadGap = Math.round(pRect.bottom - tRect.bottom);
+            if (tRect.height > 0 && pRect.height > 200 && deadGap > 48) {
+              offenders.push(`${hostId}: ${deadGap}px blank gap below bottom table controls`);
+            }
+          }
+        }
+
+        // Verify facet checkboxes never stretch to 100% or crush labels
+        for (const item of Array.from(grid.querySelectorAll('.ag-facet-item'))) {
+          const ir = item.getBoundingClientRect();
+          if (ir.height <= 0) continue;
+          const chk = item.querySelector('input[type="checkbox"]');
+          const lbl = item.querySelector('span');
+          const cr = chk?.getBoundingClientRect();
+          const lr = lbl?.getBoundingClientRect();
+          if (cr && cr.width > 28) offenders.push(`${hostId}: facet checkbox stretched to ${Math.round(cr.width)}px`);
+          if (lr && lr.width < 20) offenders.push(`${hostId}: facet checkbox label crushed to ${Math.round(lr.width)}px`);
+        }
+      }
+      return {
+        ok: offenders.length === 0,
+        detail:
+          offenders.length === 0
+            ? `grids=${grids.length}, bottom controls flush & facet checkboxes legible`
+            : `DataGrid layout defect: ${offenders.join(' | ')}`,
+      };
+    });
+
     const inputStyleCheck = await page.evaluate(() => {
       const inputs = Array.from(
         document.querySelectorAll('input[type="text"], input[type="url"], input[type="search"], input[type="password"], input[type="number"], textarea, select')
@@ -1079,6 +1140,7 @@ export async function auditLiveApp({
       devJargonCheck,
       unassistedFormsCheck,
       dataGridCrudParityCheck,
+      dataGridMobileLayoutCheck,
       inputStyleCheck,
       paginationCheck,
       ...(scrollChromeRevealCheck ? { scrollChromeRevealCheck } : {}),
