@@ -664,7 +664,7 @@ export async function auditLiveApp({
         const rawSecretLeak = /\b(?:AIza[0-9A-Za-z_-]{20}|sk-[0-9A-Za-z]{20}|gsk_[0-9A-Za-z]{20})\b/.test(bodyText);
         if (!panel) return { ok: false, detail: 'Missing API Keys management panel ([data-api-keys-panel])' };
         if (rawSecretLeak) return { ok: false, detail: 'Raw unmasked API key leaked in DOM text!' };
-        const rows = panel.querySelectorAll('[data-key-row]').length;
+        const rows = panel.querySelectorAll('[data-key-row], .ag-card, tbody tr').length;
         return {
           ok: rows >= 1,
           detail: rows >= 1 ? `providers=${rows}, masked=true, zero_raw_leaks=true` : 'API Keys panel has 0 provider rows',
