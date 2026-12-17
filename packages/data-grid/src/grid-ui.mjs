@@ -88,6 +88,9 @@ export function createDataGrid(container, config = {}) {
     });
   }
   const quickFilters = Array.isArray(config.quickFilters) ? config.quickFilters : [];
+  const controlsPosition = ['top', 'bottom', 'responsive'].includes(config.controlsPosition)
+    ? config.controlsPosition
+    : 'responsive';
   const pageSizes = Array.isArray(config.pageSizes) && config.pageSizes.length > 0
     ? config.pageSizes
     : [10, 25, 50, 100];
@@ -427,6 +430,7 @@ export function createDataGrid(container, config = {}) {
     container.textContent = '';
     const root = document.createElement('div');
     root.className = `ag-grid${state.compact ? ' ag-grid-compact' : ''}`;
+    root.dataset.controlsPosition = controlsPosition;
 
     // --- Tier 1 Toolbar: Search + Power Drawer toggle ---
     const toolbar = document.createElement('div');
