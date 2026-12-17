@@ -509,6 +509,55 @@
   .ag-grid > .ag-toolbar { order: 6; }
 }
 
+.ag-facet-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ag-facet-search {
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #2f3336);
+  background: var(--surface-2, #16181c);
+  color: var(--text, #e7e9ea);
+  font-size: 11.5px;
+}
+.ag-facet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.ag-facet-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border, #2f3336);
+  background: var(--surface-2, #16181c);
+  color: var(--text, #e7e9ea);
+  font-size: 11.5px;
+  cursor: pointer;
+  min-width: 0;
+}
+.ag-facet-item.checked {
+  border-color: var(--accent, #1d9bf0);
+  background: var(--accent-soft, rgba(29, 155, 240, 0.14));
+}
+.ag-facet-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-facet-pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .ag-page-size-wrap {
   display: inline-flex;
   align-items: center;

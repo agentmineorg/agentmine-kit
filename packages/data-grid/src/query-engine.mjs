@@ -63,18 +63,24 @@ export function matchesColumnFilter(rawVal, filter, type = 'text') {
   const isObj = typeof filter === 'object' && !Array.isArray(filter);
   const op = isObj ? String(filter.op || '').toLowerCase() : '';
 
-  if (type === 'enum') {
+  if (type === 'enum' || Array.isArray(filter) || (isObj && Array.isArray(filter.values))) {
     const allowed = Array.isArray(filter)
       ? filter
       : isObj && Array.isArray(filter.values)
         ? filter.values
         : [isObj ? filter.value : filter];
-    const cleanAllowed = allowed.map((v) => String(v ?? '').toLowerCase()).filter(Boolean);
+    const cleanAllowed = allowed.map((v) => String(v ?? '').trim().toLowerCase()).filter(Boolean);
     if (cleanAllowed.length === 0) return true;
-    const cellStr = Array.isArray(rawVal)
-      ? rawVal.map((v) => String(v).toLowerCase())
-      : [String(rawVal ?? '').toLowerCase()];
-    return cellStr.some((v) => cleanAllowed.includes(v));
+    const rawTokens = Array.isArray(rawVal)
+      ? rawVal.map((v) => String(v ?? '').trim().toLowerCase())
+      : [
+          String(rawVal ?? '').trim().toLowerCase(),
+          ...String(rawVal ?? '')
+            .split(',')
+            .map((s) => s.trim().toLowerCase())
+            .filter(Boolean),
+        ];
+    return rawTokens.some((v) => cleanAllowed.includes(v));
   }
 
   if (type === 'boolean') {

@@ -38,6 +38,10 @@ function isFilterActive(v) {
 }
 
 function describeFilterValue(col, v) {
+  if (Array.isArray(v)) {
+    if (v.length <= 2) return v.join(', ');
+    return `${v.slice(0, 2).join(', ')} +${v.length - 2}`;
+  }
   if (typeof v === 'object' && !Array.isArray(v)) {
     if (v.lastMinutes) {
       const m = Number(v.lastMinutes);
@@ -493,27 +497,147 @@ export function createDataGrid(container, config = {}) {
           lbl.textContent = col.label || col.key;
           wrap.appendChild(lbl);
 
+          // Resolve discrete facet options: explicit enum options OR auto-detected low-cardinality values
+          let facetOptions = null;
           if (col.type === 'enum' && Array.isArray(col.options)) {
-            const sel = document.createElement('select');
-            const anyOpt = document.createElement('option');
-            anyOpt.value = '';
-            anyOpt.textContent = 'Any';
-            sel.appendChild(anyOpt);
-            for (const opt of col.options) {
-              const o = document.createElement('option');
-              o.value = typeof opt === 'object' ? opt.value : opt;
-              o.textContent = typeof opt === 'object' ? opt.label : opt;
-              if (String(state.filters[col.key] || '') === String(o.value)) o.selected = true;
-              sel.appendChild(o);
+            facetOptions = col.options.map((opt) => ({
+              value: String(typeof opt === 'object' ? opt.value : opt),
+              label: String(typeof opt === 'object' ? opt.label : opt),
+            }));
+          } else if (col.type !== 'number' && col.type !== 'date' && col.type !== 'boolean' && col.facet !== false && state.rows.length >= 3) {
+            const counts = new Map();
+            for (const row of state.rows) {
+              const raw = row?.[col.key];
+              const vals = Array.isArray(raw)
+                ? raw
+                : col.multiValue
+                  ? String(raw ?? '').split(',').map((s) => s.trim())
+                  : [String(raw ?? '').trim()];
+              for (const v of vals) {
+                if (!v || v === '—') continue;
+                counts.set(v, (counts.get(v) || 0) + 1);
+              }
             }
-            sel.addEventListener('change', () => {
-              if (!sel.value) delete state.filters[col.key];
-              else state.filters[col.key] = sel.value;
-              state.page = 1;
-              if (state.serverMode) emitQuery(true);
-              renderDynamicSlots();
-            });
-            wrap.appendChild(sel);
+            if (counts.size >= 2 && counts.size <= 24 && counts.size < state.rows.length) {
+              facetOptions = [...counts.entries()]
+                .sort((a, b) => b[1] - a[1])
+                .map(([val, cnt]) => ({ value: val, label: `${val} (${cnt})` }));
+            }
+          }
+
+          if (facetOptions && facetOptions.length > 0) {
+            const box = document.createElement('div');
+            box.className = 'ag-facet-box';
+            const selectedSet = new Set(
+              Array.isArray(state.filters[col.key])
+                ? state.filters[col.key].map(String)
+                : state.filters[col.key]
+                  ? [String(state.filters[col.key])]
+                  : []
+            );
+            let facetSearch = '';
+            let facetPage = 1;
+            const FACET_PAGE_SIZE = 6;
+
+            if (facetOptions.length > FACET_PAGE_SIZE) {
+              const searchInp = document.createElement('input');
+              searchInp.type = 'search';
+              searchInp.className = 'ag-facet-search';
+              searchInp.placeholder = `Filter ${facetOptions.length} options…`;
+              searchInp.setAttribute('aria-label', `Filter ${col.label || col.key} options`);
+              searchInp.addEventListener('input', () => {
+                facetSearch = searchInp.value.trim().toLowerCase();
+                facetPage = 1;
+                renderFacetItems();
+              });
+              box.appendChild(searchInp);
+            }
+
+            const gridEl = document.createElement('div');
+            gridEl.className = 'ag-facet-grid';
+            const pagerEl = document.createElement('div');
+            pagerEl.className = 'ag-facet-pager';
+            box.append(gridEl, pagerEl);
+
+            const renderFacetItems = () => {
+              gridEl.textContent = '';
+              pagerEl.textContent = '';
+              const filtered = facetSearch
+                ? facetOptions.filter((o) => o.label.toLowerCase().includes(facetSearch) || o.value.toLowerCase().includes(facetSearch))
+                : facetOptions;
+              const totalFacetPages = Math.max(1, Math.ceil(filtered.length / FACET_PAGE_SIZE));
+              if (facetPage > totalFacetPages) facetPage = totalFacetPages;
+              const slice = filtered.slice((facetPage - 1) * FACET_PAGE_SIZE, facetPage * FACET_PAGE_SIZE);
+
+              if (slice.length === 0) {
+                const none = document.createElement('span');
+                none.className = 'ag-page-of';
+                none.textContent = 'No matching options';
+                gridEl.appendChild(none);
+              } else {
+                for (const opt of slice) {
+                  const itemLbl = document.createElement('label');
+                  itemLbl.className = `ag-facet-item${selectedSet.has(opt.value) ? ' checked' : ''}`;
+                  const chk = document.createElement('input');
+                  chk.type = 'checkbox';
+                  chk.className = 'ag-chk';
+                  chk.checked = selectedSet.has(opt.value);
+                  chk.addEventListener('change', () => {
+                    if (chk.checked) selectedSet.add(opt.value);
+                    else selectedSet.delete(opt.value);
+                    if (selectedSet.size === 0) delete state.filters[col.key];
+                    else state.filters[col.key] = [...selectedSet];
+                    state.page = 1;
+                    if (state.serverMode) emitQuery(true);
+                    renderFacetItems();
+                    renderDynamicSlots();
+                  });
+                  const txt = document.createElement('span');
+                  txt.textContent = opt.label;
+                  itemLbl.append(chk, txt);
+                  gridEl.appendChild(itemLbl);
+                }
+              }
+
+              if (totalFacetPages > 1 || selectedSet.size > 0) {
+                if (totalFacetPages > 1) {
+                  const prev = document.createElement('button');
+                  prev.type = 'button';
+                  prev.className = 'ag-btn ag-page-btn';
+                  prev.textContent = '‹';
+                  prev.disabled = facetPage <= 1;
+                  prev.addEventListener('click', () => { facetPage -= 1; renderFacetItems(); });
+                  const info = document.createElement('span');
+                  info.className = 'ag-page-of';
+                  info.textContent = `${facetPage}/${totalFacetPages}`;
+                  const next = document.createElement('button');
+                  next.type = 'button';
+                  next.className = 'ag-btn ag-page-btn';
+                  next.textContent = '›';
+                  next.disabled = facetPage >= totalFacetPages;
+                  next.addEventListener('click', () => { facetPage += 1; renderFacetItems(); });
+                  pagerEl.append(prev, info, next);
+                }
+                if (selectedSet.size > 0) {
+                  const clr = document.createElement('button');
+                  clr.type = 'button';
+                  clr.className = 'ag-btn ag-page-btn';
+                  clr.textContent = `Clear (${selectedSet.size})`;
+                  clr.addEventListener('click', () => {
+                    selectedSet.clear();
+                    delete state.filters[col.key];
+                    state.page = 1;
+                    if (state.serverMode) emitQuery(true);
+                    renderFacetItems();
+                    renderDynamicSlots();
+                  });
+                  pagerEl.appendChild(clr);
+                }
+              }
+            };
+
+            renderFacetItems();
+            wrap.appendChild(box);
           } else if (col.type === 'boolean') {
             const sel = document.createElement('select');
             for (const [val, text] of [['', 'Any'], ['true', 'Yes'], ['false', 'No']]) {
