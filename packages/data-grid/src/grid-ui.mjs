@@ -92,16 +92,40 @@ export function createDataGrid(container, config = {}) {
     ? config.pageSizes
     : [10, 25, 50, 100];
 
+  const persistEnabled = config.persist !== false && typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
+  const storageId = String(config.storageKey || container?.id || config.exportPrefix || '').trim();
+  const stateStorageKey = persistEnabled && storageId ? `ag_grid_state_v1::${storageId}` : '';
+  const viewsStorageKey = persistEnabled && storageId ? `ag_grid_views_v1::${storageId}` : '';
+
+  let savedState = null;
+  if (stateStorageKey) {
+    try { savedState = JSON.parse(window.localStorage.getItem(stateStorageKey) || 'null'); } catch {}
+  }
+  let savedViews = [];
+  if (viewsStorageKey) {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(viewsStorageKey) || '[]');
+      if (Array.isArray(parsed)) savedViews = parsed;
+    } catch {}
+  }
+
   const state = {
     rows: Array.isArray(config.rows) ? config.rows : [],
-    search: '',
-    filters: {},
-    sorts: Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : [],
-    groupBy: config.defaultGroupBy || '',
-    viewMode: config.defaultViewMode || 'cards', // 'cards' | 'table'
-    visibleCols: new Set(columns.filter((c) => !c.hiddenByDefault).map((c) => c.key)),
+    search: typeof savedState?.search === 'string' ? savedState.search : '',
+    filters: savedState?.filters && typeof savedState.filters === 'object' ? { ...savedState.filters } : {},
+    sorts: Array.isArray(savedState?.sorts)
+      ? savedState.sorts.map((s) => ({ ...s }))
+      : (Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : []),
+    groupBy: typeof savedState?.groupBy === 'string' ? savedState.groupBy : (config.defaultGroupBy || ''),
+    viewMode: savedState?.viewMode === 'table' || savedState?.viewMode === 'cards'
+      ? savedState.viewMode
+      : (config.defaultViewMode || 'cards'),
+    visibleCols: Array.isArray(savedState?.visibleCols) && savedState.visibleCols.length
+      ? new Set(savedState.visibleCols.filter((k) => colByKey.has(k)))
+      : new Set(columns.filter((c) => !c.hiddenByDefault).map((c) => c.key)),
     page: 1,
-    pageSize: Number(config.defaultPageSize) || pageSizes[0],
+    pageSize: Number(savedState?.pageSize) || Number(config.defaultPageSize) || pageSizes[0],
+    activeViewId: typeof savedState?.activeViewId === 'string' ? savedState.activeViewId : '',
     drawerOpen: false,
     selectedIds: new Set(),
     confirmingActionIdx: null,
@@ -117,6 +141,32 @@ export function createDataGrid(container, config = {}) {
     serverTotal: Number(config.serverTotal) || 0,
     onQueryChange: typeof config.onQueryChange === 'function' ? config.onQueryChange : null,
   };
+
+  function persistState() {
+    if (!stateStorageKey) return;
+    try {
+      window.localStorage.setItem(
+        stateStorageKey,
+        JSON.stringify({
+          search: state.search,
+          filters: state.filters,
+          sorts: state.sorts,
+          groupBy: state.groupBy,
+          viewMode: state.viewMode,
+          visibleCols: [...state.visibleCols],
+          pageSize: state.pageSize,
+          activeViewId: state.activeViewId,
+        })
+      );
+    } catch {}
+  }
+
+  function persistViews() {
+    if (!viewsStorageKey) return;
+    try {
+      window.localStorage.setItem(viewsStorageKey, JSON.stringify(savedViews));
+    } catch {}
+  }
 
   let lastResult = null;
   let searchDebounce = null;
@@ -448,26 +498,78 @@ export function createDataGrid(container, config = {}) {
 
     root.appendChild(toolbar);
 
-    // Quick Filter Pills
-    if (quickFilters.length > 0) {
+    // Quick Filter Pills + Saved SQL Views
+    if (quickFilters.length > 0 || savedViews.length > 0) {
       const pills = document.createElement('div');
       pills.className = 'ag-pills';
       for (const qf of quickFilters) {
-        const cur = state.filters[qf.key] ?? '';
-        const isActive = String(cur) === String(qf.value);
+        const qfMap = qf.filters && typeof qf.filters === 'object' ? qf.filters : { [qf.key]: qf.value };
+        const isActive = Object.entries(qfMap).every(([k, v]) => JSON.stringify(state.filters[k] ?? '') === JSON.stringify(v));
         const pill = document.createElement('button');
         pill.type = 'button';
         pill.className = `ag-pill${isActive ? ' active' : ''}`;
         pill.textContent = qf.label;
         pill.addEventListener('click', () => {
-          if (qf.value === '' || isActive) delete state.filters[qf.key];
-          else state.filters[qf.key] = qf.value;
+          state.activeViewId = '';
+          for (const [k, v] of Object.entries(qfMap)) {
+            if (v === '' || isActive) delete state.filters[k];
+            else state.filters[k] = Array.isArray(v) ? [...v] : v;
+          }
           state.page = 1;
           state.confirmingActionIdx = null;
+          persistState();
           if (state.serverMode) emitQuery(true);
           render();
         });
         pills.appendChild(pill);
+      }
+      for (const v of savedViews) {
+        const isActive = state.activeViewId === v.id;
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = `ag-pill ag-view-pill${isActive ? ' active' : ''}`;
+        pill.textContent = v.name;
+        pill.title = `Saved View: ${v.name}`;
+        pill.addEventListener('click', () => {
+          if (isActive) {
+            state.activeViewId = '';
+            state.search = '';
+            state.filters = {};
+            state.sorts = Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : [];
+            state.groupBy = config.defaultGroupBy || '';
+          } else {
+            state.activeViewId = v.id;
+            state.search = v.search || '';
+            state.filters = v.filters ? JSON.parse(JSON.stringify(v.filters)) : {};
+            state.sorts = Array.isArray(v.sorts) ? v.sorts.map((s) => ({ ...s })) : [];
+            state.groupBy = v.groupBy || '';
+            if (Number(v.pageSize) >= 1) state.pageSize = Number(v.pageSize);
+            if (Array.isArray(v.visibleCols) && v.visibleCols.length) {
+              state.visibleCols = new Set(v.visibleCols.filter((k) => colByKey.has(k)));
+            }
+          }
+          state.page = 1;
+          persistState();
+          if (state.serverMode) emitQuery(true);
+          render();
+        });
+        pills.appendChild(pill);
+        if (isActive) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'ag-pill ag-view-del';
+          delBtn.textContent = '×';
+          delBtn.title = `Delete saved view "${v.name}"`;
+          delBtn.setAttribute('aria-label', `Delete view ${v.name}`);
+          delBtn.addEventListener('click', () => {
+            savedViews = savedViews.filter((x) => x.id !== v.id);
+            state.activeViewId = '';
+            persistViews();
+            persistState();
+            render();
+          });
+          pills.appendChild(delBtn);
+        }
       }
       root.appendChild(pills);
     }
@@ -932,11 +1034,54 @@ export function createDataGrid(container, config = {}) {
         state.groupBy = '';
         state.visibleCols = new Set(columns.filter((c) => !c.hiddenByDefault).map((c) => c.key));
         state.page = 1;
+        state.activeViewId = '';
         state.selectedIds.clear();
         state.confirmingActionIdx = null;
+        persistState();
         if (state.serverMode) emitQuery(true);
         render();
       });
+
+      // Save current filters/sort/group as a named SQL View
+      if (viewsStorageKey) {
+        const viewRow = document.createElement('div');
+        viewRow.className = 'ag-inline ag-save-view-row';
+        const viewInp = document.createElement('input');
+        viewInp.type = 'text';
+        viewInp.className = 'ag-facet-search';
+        viewInp.placeholder = 'Save current filters as View name…';
+        viewInp.setAttribute('aria-label', 'Saved view name');
+        const saveViewBtn = document.createElement('button');
+        saveViewBtn.type = 'button';
+        saveViewBtn.className = 'ag-btn ag-btn-primary';
+        saveViewBtn.textContent = 'Save View';
+        const doSaveView = () => {
+          const name = viewInp.value.trim();
+          if (!name) return;
+          const id = `view_${Date.now().toString(36)}`;
+          const nextView = {
+            id,
+            name: name.slice(0, 32),
+            search: state.search,
+            filters: JSON.parse(JSON.stringify(state.filters)),
+            sorts: state.sorts.map((s) => ({ ...s })),
+            groupBy: state.groupBy,
+            pageSize: state.pageSize,
+            visibleCols: [...state.visibleCols],
+          };
+          savedViews = [...savedViews.filter((v) => v.name.toLowerCase() !== nextView.name.toLowerCase()), nextView];
+          state.activeViewId = id;
+          persistViews();
+          persistState();
+          render();
+        };
+        saveViewBtn.addEventListener('click', doSaveView);
+        viewInp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); doSaveView(); }
+        });
+        viewRow.append(viewInp, saveViewBtn);
+        drawer.appendChild(viewRow);
+      }
 
       drawerFooter.append(csvBtn, jsonBtn, resetBtn);
       drawer.appendChild(drawerFooter);
@@ -1008,6 +1153,7 @@ export function createDataGrid(container, config = {}) {
     }
 
     function renderDynamicSlots() {
+      persistState();
       const r = compute();
       const selectableRows = r.filteredRows.filter((row, idx) => canSelectRow(row, idx));
       const valid = new Set(selectableRows.map((row, idx) => getRowId(row, idx)));

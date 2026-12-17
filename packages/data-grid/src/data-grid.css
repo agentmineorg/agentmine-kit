@@ -578,6 +578,22 @@
   }
 }
 
+.ag-save-view-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border, #2f3336);
+}
+.ag-save-view-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ag-view-del {
+  padding: 3px 7px;
+  margin-left: -3px;
+}
+
 .ag-page-size-wrap {
   display: inline-flex;
   align-items: center;
