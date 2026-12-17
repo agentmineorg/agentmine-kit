@@ -1433,14 +1433,6 @@ export function createDataGrid(container, config = {}) {
 
         const sizeWrap = document.createElement('span');
         sizeWrap.className = 'ag-page-size-wrap';
-        const listId = `ag-ps-${Math.random().toString(36).slice(2, 8)}`;
-        const sizeList = document.createElement('datalist');
-        sizeList.id = listId;
-        for (const sz of Array.from(new Set([...pageSizes, 25, 50, 100])).sort((a, b) => a - b)) {
-          const o = document.createElement('option');
-          o.value = String(sz);
-          sizeList.appendChild(o);
-        }
         const sizeInput = document.createElement('input');
         sizeInput.type = 'number';
         sizeInput.className = 'ag-page-size ag-page-input';
@@ -1448,7 +1440,6 @@ export function createDataGrid(container, config = {}) {
         sizeInput.max = '500';
         sizeInput.step = '1';
         sizeInput.inputMode = 'numeric';
-        sizeInput.setAttribute('list', listId);
         sizeInput.setAttribute('aria-label', 'Items per page');
         sizeInput.value = String(state.pageSize);
         const applyPageSize = () => {
@@ -1471,7 +1462,7 @@ export function createDataGrid(container, config = {}) {
         const sizeSuffix = document.createElement('span');
         sizeSuffix.className = 'ag-page-of';
         sizeSuffix.textContent = '/pg';
-        sizeWrap.append(sizeInput, sizeSuffix, sizeList);
+        sizeWrap.append(sizeInput, sizeSuffix);
         nav.appendChild(sizeWrap);
 
         foot.appendChild(nav);

@@ -518,16 +518,26 @@
 .ag-pagination .ag-page-size {
   width: 48px;
   min-width: 44px;
-  max-width: 60px;
+  max-width: 56px;
   min-height: 26px;
   height: 26px;
   background-color: var(--surface-2, #16181c);
+  background-image: none;
   color: var(--text, #e7e9ea);
   border: 1px solid var(--border, #2f3336);
   text-align: center;
   border-radius: 6px;
-  padding: 2px 24px 2px 8px;
+  padding: 2px 4px;
   font-size: 11px;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.ag-pagination .ag-page-size::-webkit-outer-spin-button,
+.ag-pagination .ag-page-size::-webkit-inner-spin-button,
+.ag-pagination .ag-page-size::-webkit-calendar-picker-indicator {
+  -webkit-appearance: none;
+  display: none;
+  margin: 0;
 }
 
 /* Built-in Single & Batch CRUD Controls (Fixed-slot 2-zone alignment + Hand-arc mirroring) */
