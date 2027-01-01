@@ -396,6 +396,18 @@ button.status-pill:hover { filter: brightness(1.06); }
   .top-bar-actions { display: none; }
   .desktop-nav { display: none; }
   .app-main { padding: 0 0 calc(68px + var(--ag-b2-pad, 0px)); }
+  html.ag-split-active,
+  html.ag-split-active body {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  html.ag-split-active .app-main {
+    height: calc(100dvh - var(--ui-topbar-h, 40px) - 58px - var(--ag-b2-pad, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 0 0 10px;
+  }
   .tab-panel > .card,
   .sub-panel > .card {
     border-radius: 0;

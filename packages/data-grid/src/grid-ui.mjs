@@ -427,8 +427,16 @@ export function createDataGrid(container, config = {}) {
     try {
       const rootEl = document.documentElement;
       if (!rootEl?.style) return;
-      if (!state.drawerOpen || state.drawerMode === 'max') {
+      const isMob = typeof window !== 'undefined' && window.innerWidth <= 780;
+      const splitOn = Boolean(state.drawerOpen && isMob);
+      rootEl.classList.toggle('ag-split-active', splitOn);
+      if (splitOn) {
+        document.body?.classList?.remove('ui-chrome-hidden');
+      }
+      if (!state.drawerOpen) {
         rootEl.style.setProperty('--ag-b2-pad', '0px');
+      } else if (state.drawerMode === 'max') {
+        rootEl.style.setProperty('--ag-b2-pad', 'calc(100dvh - var(--ui-topbar-h, 40px) - 58px)');
       } else if (state.drawerMode === 'min') {
         rootEl.style.setProperty('--ag-b2-pad', '32px');
       } else {

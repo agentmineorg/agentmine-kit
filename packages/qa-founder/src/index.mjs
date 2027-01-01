@@ -1283,7 +1283,11 @@ export async function auditLiveApp({
           }
           // Check scroll-to-bottom zero overlap when split pane is open
           const overlapInfo = await page.evaluate(() => {
-            window.scrollTo(0, document.documentElement.scrollHeight);
+            const scroller = document.documentElement.classList.contains('ag-split-active')
+              ? document.querySelector('.app-main')
+              : null;
+            if (scroller) scroller.scrollTop = scroller.scrollHeight;
+            else window.scrollTo(0, document.documentElement.scrollHeight);
             const activeSub = document.querySelector('.tab-panel.active .sub-panel.active') || document.querySelector('.tab-panel.active');
             const drawer = activeSub?.querySelector('.ag-drawer');
             const items = activeSub ? [...activeSub.querySelectorAll('.ag-compact-row, .ag-default-row, .ag-map-leaf')] : [];

@@ -1026,7 +1026,7 @@
   }
   .ag-thumb-search-pop .ag-search { flex: 1; min-width: 0; min-height: 30px; }
 
-  /* XCapture-style resizable split-screen Filter pane — NO dark overlay, single-row pinned header! */
+  /* Flat independent Block 2 split pane — zero radius, zero shadow, zero thick border! */
   .ag-drawer-backdrop { display: none !important; }
   .ag-drawer {
     position: fixed;
@@ -1044,13 +1044,11 @@
     overflow: hidden;
     margin: 0;
     padding: 0;
-    border-radius: 10px 10px 0 0;
-    border-top: 2px solid var(--accent, #1d9bf0);
-    border-left: 0;
-    border-right: 0;
-    border-bottom: 0;
-    background: var(--surface, #000000);
-    box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.16);
+    border-radius: 0;
+    border: 0;
+    border-top: 1px solid var(--border, #2f3336);
+    background: var(--bg, #000000);
+    box-shadow: none;
   }
   .ag-drawer.is-min {
     height: 32px !important;
