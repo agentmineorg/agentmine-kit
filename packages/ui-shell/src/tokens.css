@@ -388,33 +388,7 @@ body.ui-chrome-hidden .ui-bottom-nav {
 }
 @media (max-width: 780px) {
   .ui-subtab-bar {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: calc(var(--ui-bottom-nav-h, 34px) + env(safe-area-inset-bottom, 0px));
-    z-index: 44;
-    margin: 0;
-    padding: 2px 6px;
-    background: var(--surface);
-    border-top: 1px solid var(--border);
-    transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
-    will-change: transform;
-  }
-  .ui-subtab-list {
-    flex-wrap: nowrap;
-    justify-content: stretch;
-    gap: 4px;
-  }
-  .ui-subtab {
-    flex: 1 1 0;
-    min-height: 21px;
-    padding: 0 5px;
-    font-size: 10.5px;
-  }
-  body.ui-chrome-hidden .ui-subtab-bar {
-    transform: translateY(280%);
-    opacity: 0;
-    pointer-events: none;
+    display: none !important;
   }
 }
 

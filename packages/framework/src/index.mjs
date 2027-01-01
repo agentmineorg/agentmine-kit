@@ -734,7 +734,8 @@ export async function defineAgentMineApp(spec = {}) {
   }
 
   const rawHtml = buildAppHtml({ ...spec, slug, title, description, collections: collectionSpecs });
-  const bootJs = `import { bootAgentMineApp } from '/kit/framework/client.mjs';\nbootAgentMineApp({ slug: ${JSON.stringify(slug)} });\n`;
+  const clientJsHash = hashFileShort(path.join(kitPackagesDir, 'framework/src/client.mjs'));
+  const bootJs = `import { bootAgentMineApp } from '/kit/framework/client.mjs?v=${clientJsHash}';\nbootAgentMineApp({ slug: ${JSON.stringify(slug)} });\n`;
   const bootJsHash = crypto.createHash('sha256').update(bootJs).digest('hex').slice(0, 8);
   const faviconHash = crypto.createHash('sha256').update(faviconSvg).digest('hex').slice(0, 8);
 

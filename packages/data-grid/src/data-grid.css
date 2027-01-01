@@ -946,12 +946,12 @@
   }
   .ag-sql-table th, .ag-sql-table td { padding: 5px 7px; font-size: 11.5px; }
 
-  /* Ultra-slim 28px 5-tool thumb row docked flush above sub-tab bar (26px) + bottom nav (34px) = 88px total! */
+  /* Ultra-slim 28px 5-tool thumb row docked flush above 30px Breadcrumb nav = 58px TOTAL Block 3! */
   .ag-thumb-dock {
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(var(--ui-bottom-nav-h, 34px) + 26px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(30px + env(safe-area-inset-bottom, 0px));
     z-index: 46;
     display: flex;
     flex-direction: column;
@@ -1013,14 +1013,14 @@
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(var(--ui-bottom-nav-h, 34px) + 54px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(58px + env(safe-area-inset-bottom, 0px));
     top: auto;
     z-index: 48;
     display: flex;
     flex-direction: column;
     gap: 0;
     height: var(--ag-drawer-h, 44dvh);
-    max-height: 76dvh;
+    max-height: 80dvh;
     min-height: 24dvh;
     overflow: hidden;
     margin: 0;
@@ -1041,7 +1041,7 @@
     display: none;
   }
   .ag-drawer.is-max {
-    height: calc(100dvh - var(--ui-topbar-h, 40px) - var(--ui-bottom-nav-h, 34px) - 54px - env(safe-area-inset-bottom, 0px)) !important;
+    height: calc(100dvh - var(--ui-topbar-h, 40px) - 58px - env(safe-area-inset-bottom, 0px)) !important;
     max-height: none;
     border-radius: 0;
   }

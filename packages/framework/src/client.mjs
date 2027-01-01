@@ -73,10 +73,13 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
   const validTabs = new Set([...document.querySelectorAll('.tab-panel')].map((el) => el.id.replace(/^panel-/, '')));
   const defaultTab = [...validTabs][0] || 'home';
 
+  let syncBreadcrumbs = () => {};
+
   function switchTab(tab, persist = true) {
     const safe = validTabs.has(tab) ? tab : defaultTab;
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${safe}`));
     document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === safe));
+    syncBreadcrumbs();
     if (persist) {
       try { localStorage.setItem(TAB_KEY, safe); } catch {}
       if (window.location.hash !== `#${safe}`) history.replaceState(null, '', `#${safe}`);
@@ -94,6 +97,7 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
     document.querySelectorAll(`#panel-${group} .sub-panel`).forEach((p) => {
       p.classList.toggle('active', p.id === `${group}-sub-${sub}`);
     });
+    syncBreadcrumbs();
     document.body.classList.remove('ui-chrome-hidden');
     window.scrollTo({ top: 0 });
   }
@@ -1008,10 +1012,128 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
 
   hydrateIcons();
 
+  // Build compact mobile Breadcrumb Bar (replaces 2 stacked bottom nav rows with 1 sleek 30px bar!)
+  const crumbBar = document.createElement('nav');
+  crumbBar.className = 'ui-crumb-bar';
+  crumbBar.setAttribute('aria-label', 'Breadcrumb navigation');
+  let openCrumbMenu = null;
+  const closeCrumbMenu = () => {
+    if (openCrumbMenu) {
+      openCrumbMenu.remove();
+      openCrumbMenu = null;
+    }
+    crumbBar.querySelectorAll('.ui-crumb-btn').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  };
+  document.addEventListener('click', (e) => {
+    if (openCrumbMenu && !crumbBar.contains(e.target)) closeCrumbMenu();
+  });
+
+  const openCrumbOptions = (anchorBtn, items) => {
+    const wasSame = openCrumbMenu && openCrumbMenu.dataset.anchor === anchorBtn.dataset.crumb;
+    closeCrumbMenu();
+    if (wasSame) return;
+    const menu = document.createElement('div');
+    menu.className = 'ui-crumb-menu';
+    menu.dataset.anchor = anchorBtn.dataset.crumb || '';
+    for (const it of items) {
+      const opt = document.createElement('button');
+      opt.type = 'button';
+      opt.className = `ui-crumb-opt${it.active ? ' active' : ''}`;
+      if (it.iconHtml) {
+        const ic = document.createElement('span');
+        ic.className = 'ui-crumb-opt-icon';
+        ic.innerHTML = it.iconHtml;
+        opt.appendChild(ic);
+      }
+      const txt = document.createElement('span');
+      txt.textContent = it.label;
+      opt.appendChild(txt);
+      opt.addEventListener('click', () => {
+        closeCrumbMenu();
+        it.onSelect();
+      });
+      menu.appendChild(opt);
+    }
+    crumbBar.appendChild(menu);
+    anchorBtn.setAttribute('aria-expanded', 'true');
+    openCrumbMenu = menu;
+  };
+
+  syncBreadcrumbs = () => {
+    const wasOpen = openCrumbMenu;
+    if (wasOpen) closeCrumbMenu();
+    crumbBar.textContent = '';
+
+    const tabBtns = [...document.querySelectorAll('#mobileBottomNav [data-tab]')];
+    const activeTabBtn = tabBtns.find((b) => b.classList.contains('active')) || tabBtns[0];
+    const activePanel = document.querySelector('.tab-panel.active');
+    const subBtns = activePanel ? [...activePanel.querySelectorAll('.ui-subtab')] : [];
+    const activeSubBtn = subBtns.find((b) => b.classList.contains('active')) || subBtns[0];
+
+    const rootCrumb = document.createElement('button');
+    rootCrumb.type = 'button';
+    rootCrumb.className = 'ui-crumb-btn';
+    rootCrumb.dataset.crumb = 'tab';
+    rootCrumb.setAttribute('aria-expanded', 'false');
+    const rIcon = activeTabBtn?.querySelector('svg')?.outerHTML || '';
+    const rLabel = activeTabBtn?.textContent?.trim() || 'App';
+    if (rIcon) {
+      const sp = document.createElement('span');
+      sp.className = 'ui-crumb-icon';
+      sp.innerHTML = rIcon;
+      rootCrumb.appendChild(sp);
+    }
+    const rTxt = document.createElement('span');
+    rTxt.textContent = `${rLabel} ▾`;
+    rootCrumb.appendChild(rTxt);
+    rootCrumb.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openCrumbOptions(
+        rootCrumb,
+        tabBtns.map((b) => ({
+          label: b.textContent.trim(),
+          iconHtml: b.querySelector('svg')?.outerHTML || '',
+          active: b.classList.contains('active'),
+          onSelect: () => b.click(),
+        }))
+      );
+    });
+    crumbBar.appendChild(rootCrumb);
+
+    if (subBtns.length > 0 && activeSubBtn) {
+      const sep = document.createElement('span');
+      sep.className = 'ui-crumb-sep';
+      sep.setAttribute('aria-hidden', 'true');
+      sep.textContent = '›';
+      crumbBar.appendChild(sep);
+
+      const subCrumb = document.createElement('button');
+      subCrumb.type = 'button';
+      subCrumb.className = 'ui-crumb-btn is-current';
+      subCrumb.dataset.crumb = 'sub';
+      subCrumb.setAttribute('aria-expanded', 'false');
+      subCrumb.textContent = `${activeSubBtn.textContent.trim()} ▾`;
+      subCrumb.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openCrumbOptions(
+          subCrumb,
+          subBtns.map((b) => ({
+            label: b.textContent.trim(),
+            active: b.classList.contains('active'),
+            onSelect: () => b.click(),
+          }))
+        );
+      });
+      crumbBar.appendChild(subCrumb);
+    }
+  };
+  document.body.appendChild(crumbBar);
+
   // Restore saved tab before painting interactive content
   const initialHash = window.location.hash.replace(/^#/, '');
   const savedTab = (() => { try { return localStorage.getItem(TAB_KEY); } catch { return ''; } })();
   switchTab(validTabs.has(initialHash) ? initialHash : validTabs.has(savedTab) ? savedTab : defaultTab, false);
+  syncBreadcrumbs();
 
   wireUiShell({
     storageKey: `agentmine_${slug.replace(/[^a-z0-9]/gi, '_')}_ui_v1`,
