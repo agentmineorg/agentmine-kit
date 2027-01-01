@@ -134,6 +134,46 @@ export function createDataGrid(container, config = {}) {
     } catch {}
   }
 
+  const VALID_VIEWS = ['rows', 'tiles', 'table', 'cards', 'map'];
+  const defaultResponsiveView = () => {
+    if (config.defaultViewMode && VALID_VIEWS.includes(config.defaultViewMode)) return config.defaultViewMode;
+    try {
+      return window.innerWidth <= 780 ? 'rows' : 'table';
+    } catch {
+      return 'rows';
+    }
+  };
+
+  const resolveTone = (row) => {
+    if (!row || typeof row !== 'object') return 'gray';
+    const customMap = config.toneMap && typeof config.toneMap === 'object' ? config.toneMap : null;
+    const rawGem = String(row.isGem ?? row.gem ?? '').toLowerCase();
+    if (rawGem === 'yes' || rawGem === 'true' || rawGem === 'gem') return 'amber';
+    const rawStatus = String(row.status ?? row.verdict ?? row.signal ?? row.state ?? '').toLowerCase();
+    if (customMap && customMap[rawStatus]) return customMap[rawStatus];
+    if (/fail|error|block|danger|down|offline|broken|reject/.test(rawStatus)) return 'red';
+    if (/extract|compos|live|online|ready|done|verified|rising|breakout|client|approved|pass|active/.test(rawStatus)) return 'green';
+    if (/gem|partial|warn|pending|unverif|wave2|stretch|review|draft/.test(rawStatus)) return 'amber';
+    if (/forgotten|archiv|old|experiment|extens|legacy|prototype/.test(rawStatus)) return 'purple';
+    if (/in app|show|cloud|sync|running|building/.test(rawStatus)) return 'blue';
+    return 'gray';
+  };
+
+  const getPrimaryBadge = (row) => {
+    if (!row || typeof row !== 'object') return '';
+    if (String(row.isGem ?? '').toLowerCase() === 'yes') return 'Gem';
+    if (row.status) {
+      const s = String(row.status);
+      const col = colByKey.get('status');
+      if (col?.type === 'enum' && Array.isArray(col.options)) {
+        const hit = col.options.find((o) => String(typeof o === 'object' ? o.value : o) === s);
+        if (hit && typeof hit === 'object' && hit.label) return hit.label;
+      }
+      return s;
+    }
+    return '';
+  };
+
   const state = {
     rows: Array.isArray(config.rows) ? config.rows : [],
     search: typeof savedState?.search === 'string' ? savedState.search : '',
@@ -147,11 +187,12 @@ export function createDataGrid(container, config = {}) {
     viewMode: (() => {
       try {
         const qv = new URLSearchParams(window.location.search).get('view');
-        if (qv === 'table' || qv === 'cards' || qv === 'map') return qv;
+        if (VALID_VIEWS.includes(qv)) return qv;
       } catch {}
-      if (savedState?.viewMode === 'table' || savedState?.viewMode === 'cards' || savedState?.viewMode === 'map') return savedState.viewMode;
-      return config.defaultViewMode || 'cards';
+      if (VALID_VIEWS.includes(savedState?.viewMode)) return savedState.viewMode;
+      return defaultResponsiveView();
     })(),
+    expandedRowId: null,
     visibleCols: Array.isArray(savedState?.visibleCols) && savedState.visibleCols.length
       ? new Set(savedState.visibleCols.filter((k) => colByKey.has(k)))
       : new Set(columns.filter((c) => !c.hiddenByDefault).map((c) => c.key)),
@@ -492,21 +533,34 @@ export function createDataGrid(container, config = {}) {
     });
     toolbar.appendChild(drawerBtn);
 
-    const nextViewMode = state.viewMode === 'cards' ? 'table' : (state.viewMode === 'table' ? 'map' : 'cards');
-    const viewToggleBtn = document.createElement('button');
-    viewToggleBtn.type = 'button';
-    viewToggleBtn.className = `ag-btn ag-view-toggle${state.viewMode === 'map' ? ' active' : ''}`;
-    viewToggleBtn.textContent = nextViewMode === 'table' ? 'Table' : (nextViewMode === 'map' ? 'Map' : 'Cards');
-    viewToggleBtn.title = 'Cycle view mode: Cards -> Table -> Map (grouped tree with full CRUD + FLAVORS)';
-    viewToggleBtn.addEventListener('click', () => {
-      state.viewMode = nextViewMode;
-      if (state.viewMode === 'map' && !state.groupBy) {
-        const firstGroupCol = columns.find((c) => c.groupable) || columns.find((c) => c.type === 'enum') || columns[0];
-        if (firstGroupCol) state.groupBy = firstGroupCol.key;
-      }
-      render();
-    });
-    toolbar.appendChild(viewToggleBtn);
+    const viewStrip = document.createElement('div');
+    viewStrip.className = 'ag-view-strip';
+    viewStrip.setAttribute('role', 'group');
+    viewStrip.setAttribute('aria-label', 'View mode');
+    const viewLabels = [
+      { id: 'rows', label: 'Rows' },
+      { id: 'tiles', label: 'Grid' },
+      { id: 'table', label: 'Table' },
+      { id: 'cards', label: 'Cards' },
+      { id: 'map', label: 'Map' },
+    ];
+    for (const vm of viewLabels) {
+      const vb = document.createElement('button');
+      vb.type = 'button';
+      vb.className = `ag-view-chip${state.viewMode === vm.id ? ' active' : ''}`;
+      vb.setAttribute('data-ag-view', vm.id);
+      vb.textContent = vm.label;
+      vb.addEventListener('click', () => {
+        state.viewMode = vm.id;
+        if (vm.id === 'map' && !state.groupBy && firstGroupCol) {
+          state.groupBy = firstGroupCol.key;
+        }
+        render();
+      });
+      viewStrip.appendChild(vb);
+    }
+    root.appendChild(toolbar);
+    root.appendChild(viewStrip);
 
     if (crud?.onCreate) {
       const addBtn = document.createElement('button');
@@ -1395,6 +1449,8 @@ export function createDataGrid(container, config = {}) {
             });
           }
           const card = document.createElement('div');
+          const tone = resolveTone(row);
+          card.setAttribute('data-tone', tone);
           card.className = `ag-default-row${isSelected ? ' is-selected' : ''}`;
 
           const topRow = document.createElement('div');
@@ -1409,11 +1465,23 @@ export function createDataGrid(container, config = {}) {
             topRow.appendChild(chk);
           }
 
+          const dot = document.createElement('span');
+          dot.className = 'ag-tone-dot';
+          topRow.appendChild(dot);
+
           const primaryCol = columns.find((c) => c.type === 'text') || columns[0];
           const titleEl = document.createElement('div');
           titleEl.className = 'ag-default-title';
+          titleEl.style.flex = '1';
           titleEl.textContent = primaryCol ? String(row[primaryCol.key] ?? '') : String(id);
           topRow.appendChild(titleEl);
+          const badgeTxt = getPrimaryBadge(row);
+          if (badgeTxt) {
+            const bp = document.createElement('span');
+            bp.className = 'ag-tone-pill';
+            bp.textContent = badgeTxt;
+            topRow.appendChild(bp);
+          }
           card.appendChild(topRow);
 
           const kvGrid = document.createElement('dl');
@@ -1648,6 +1716,145 @@ export function createDataGrid(container, config = {}) {
           return wrap;
         };
 
+        const renderCompactRow = (row, idx) => {
+          const id = getRowId(row, idx);
+          const selectable = canSelectRow(row, idx);
+          const isSelected = selectable && state.selectedIds.has(id);
+          const isOpen = state.expandedRowId === id;
+          const tone = resolveTone(row);
+          const primaryCol = columns.find((c) => c.type === 'text') || columns[0];
+          const subCol = columns.find((c) => c !== primaryCol && c.key !== 'status' && c.key !== 'isGem' && row[c.key] != null && String(row[c.key]).trim() !== '');
+          const wrap = document.createElement('div');
+          wrap.className = `ag-compact-row${isSelected ? ' is-selected' : ''}`;
+          wrap.setAttribute('data-tone', tone);
+          const head = document.createElement('div');
+          head.className = 'ag-compact-head';
+          if (hasBulkControls && selectable) {
+            const chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.className = 'ag-chk';
+            chk.checked = isSelected;
+            chk.setAttribute('aria-label', 'Select row');
+            chk.addEventListener('change', () => {
+              if (chk.checked) state.selectedIds.add(id);
+              else state.selectedIds.delete(id);
+              renderDynamicSlots();
+            });
+            head.appendChild(chk);
+          }
+          const dot = document.createElement('span');
+          dot.className = 'ag-tone-dot';
+          dot.style.marginTop = '0';
+          head.appendChild(dot);
+
+          const infoBtn = document.createElement('button');
+          infoBtn.type = 'button';
+          infoBtn.className = 'ag-compact-main';
+          infoBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+          const tEl = document.createElement('div');
+          tEl.className = 'ag-compact-title';
+          tEl.textContent = primaryCol ? String(row[primaryCol.key] ?? '') : String(id);
+          infoBtn.appendChild(tEl);
+          if (subCol) {
+            const sEl = document.createElement('div');
+            sEl.className = 'ag-compact-sub';
+            sEl.textContent = String(row[subCol.key] ?? '');
+            infoBtn.appendChild(sEl);
+          }
+          infoBtn.addEventListener('click', () => {
+            state.expandedRowId = isOpen ? null : id;
+            renderDynamicSlots();
+          });
+          head.appendChild(infoBtn);
+
+          const badgeTxt = getPrimaryBadge(row);
+          if (badgeTxt) {
+            const bp = document.createElement('span');
+            bp.className = 'ag-tone-pill';
+            bp.textContent = badgeTxt;
+            head.appendChild(bp);
+          }
+          wrap.appendChild(head);
+
+          if (isOpen) {
+            const det = document.createElement('div');
+            det.className = 'ag-compact-detail';
+            det.appendChild(renderItemRow(row, idx));
+            wrap.appendChild(det);
+          }
+          return wrap;
+        };
+
+        const renderTile = (row, idx) => {
+          const id = getRowId(row, idx);
+          const tone = resolveTone(row);
+          const primaryCol = columns.find((c) => c.type === 'text') || columns[0];
+          const subCol = columns.find((c) => c !== primaryCol && c.key !== 'status' && c.key !== 'isGem' && row[c.key] != null && String(row[c.key]).trim() !== '');
+          const tile = document.createElement('div');
+          tile.className = 'ag-tile';
+          tile.setAttribute('data-tone', tone);
+          const tEl = document.createElement('div');
+          tEl.className = 'ag-tile-title';
+          tEl.textContent = primaryCol ? String(row[primaryCol.key] ?? '') : String(id);
+          tile.appendChild(tEl);
+          if (subCol) {
+            const sEl = document.createElement('div');
+            sEl.className = 'ag-tile-sub';
+            sEl.textContent = String(row[subCol.key] ?? '');
+            tile.appendChild(sEl);
+          }
+          const foot = document.createElement('div');
+          foot.style.display = 'flex';
+          foot.style.alignItems = 'center';
+          foot.style.justifyContent = 'space-between';
+          foot.style.gap = '4px';
+          foot.style.marginTop = 'auto';
+          const badgeTxt = getPrimaryBadge(row);
+          if (badgeTxt) {
+            const bp = document.createElement('span');
+            bp.className = 'ag-tone-pill';
+            bp.textContent = badgeTxt;
+            foot.appendChild(bp);
+          }
+          if (crud?.onUpdate) {
+            const ed = document.createElement('button');
+            ed.type = 'button';
+            ed.className = 'ag-btn ag-btn-sm';
+            ed.style.height = '24px';
+            ed.style.padding = '0 7px';
+            ed.style.fontSize = '10.5px';
+            ed.textContent = 'Edit';
+            ed.addEventListener('click', () => openCrudModal(row));
+            foot.appendChild(ed);
+          }
+          tile.appendChild(foot);
+          return tile;
+        };
+
+        const renderRowsList = (rowsToShow) => {
+          const box = document.createElement('div');
+          box.className = 'ag-rows-list';
+          rowsToShow.forEach((row, idx) => box.appendChild(renderCompactRow(row, idx)));
+          return box;
+        };
+
+        const renderTilesGrid = (rowsToShow) => {
+          const box = document.createElement('div');
+          box.className = 'ag-tiles-grid';
+          rowsToShow.forEach((row, idx) => box.appendChild(renderTile(row, idx)));
+          return box;
+        };
+
+        const renderByMode = (rowsToShow) => {
+          if (state.viewMode === 'table') return renderSqlTable(rowsToShow);
+          if (state.viewMode === 'rows') return renderRowsList(rowsToShow);
+          if (state.viewMode === 'tiles') return renderTilesGrid(rowsToShow);
+          const list = document.createElement('div');
+          list.className = 'ag-list';
+          rowsToShow.forEach((row, idx) => list.appendChild(renderItemRow(row, idx)));
+          return list;
+        };
+
         if (r.groups) {
           const maxRowsPerGroup = Math.max(4, state.pageSize);
           r.groups.forEach((grp, gIdx) => {
@@ -1662,14 +1869,7 @@ export function createDataGrid(container, config = {}) {
             sum.textContent = `${grp.groupValue} (${grp.count})${aggSuffix}`;
             det.appendChild(sum);
             const slice = grp.rows.slice(0, maxRowsPerGroup);
-            if (state.viewMode === 'table') {
-              det.appendChild(renderSqlTable(slice));
-            } else {
-              const list = document.createElement('div');
-              list.className = 'ag-list';
-              slice.forEach((row, idx) => list.appendChild(renderItemRow(row, idx)));
-              det.appendChild(list);
-            }
+            det.appendChild(renderByMode(slice));
             if (grp.rows.length > slice.length) {
               const moreBtn = document.createElement('button');
               moreBtn.type = 'button';
@@ -1678,25 +1878,14 @@ export function createDataGrid(container, config = {}) {
               moreBtn.textContent = `Show all ${grp.rows.length} in ${grp.groupValue}`;
               moreBtn.addEventListener('click', () => {
                 moreBtn.remove();
-                const extra = grp.rows.slice(slice.length);
-                if (state.viewMode === 'table') {
-                  det.appendChild(renderSqlTable(extra));
-                } else {
-                  const list = det.querySelector('.ag-list');
-                  extra.forEach((row, idx) => list.appendChild(renderItemRow(row, slice.length + idx)));
-                }
+                det.appendChild(renderByMode(grp.rows.slice(slice.length)));
               });
               det.appendChild(moreBtn);
             }
             bodySlot.appendChild(det);
           });
-        } else if (state.viewMode === 'table') {
-          bodySlot.appendChild(renderSqlTable(r.pageRows));
         } else {
-          const list = document.createElement('div');
-          list.className = 'ag-list';
-          r.pageRows.forEach((row, idx) => list.appendChild(renderItemRow(row, idx)));
-          bodySlot.appendChild(list);
+          bodySlot.appendChild(renderByMode(r.pageRows));
         }
       }
 
