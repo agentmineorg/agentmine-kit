@@ -113,8 +113,9 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
     canWrite = !isPublicGuest && ['owner', 'admin', 'operator', 'drafter', 'publisher'].includes(activeRole);
     canDelete = !isPublicGuest && ['owner', 'admin', 'operator'].includes(activeRole);
 
-    const rolePreviewSection = document.getElementById('rolePreviewSection');
-    if (rolePreviewSection) rolePreviewSection.classList.toggle('hidden', !canPreviewRoles);
+    document.querySelectorAll('[data-role-preview-section]').forEach((el) => {
+      el.classList.toggle('hidden', !canPreviewRoles);
+    });
     return activeRole;
   }
 
@@ -200,6 +201,15 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
               await refreshCollection(colSpec);
               await refreshTelemetryAndAudit();
               showToast(`Updated ${rows.length} records`);
+            },
+            onBulkCreate: async (items) => {
+              await api(`/api/collections/${encodeURIComponent(colSpec.name)}/bulk`, {
+                method: 'POST',
+                body: { action: 'create', items },
+              });
+              await refreshCollection(colSpec);
+              await refreshTelemetryAndAudit();
+              showToast(`Imported ${items.length} records`);
             },
             onBulkDelete: canDelete
               ? async (rows) => {

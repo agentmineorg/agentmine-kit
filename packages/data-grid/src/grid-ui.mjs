@@ -37,6 +37,114 @@ function isFilterActive(v) {
   return true;
 }
 
+function isSafeHttpUrl(url) {
+  try {
+    const u = new URL(String(url || '').trim());
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function escapeHtmlSafe(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function renderSimpleMarkdown(md, targetEl) {
+  targetEl.textContent = '';
+  const lines = String(md || '').split(/\r?\n/);
+  let listEl = null;
+  const appendInline = (parent, text) => {
+    const escaped = escapeHtmlSafe(text)
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, href) => {
+        return `<a href="${href}" target="_blank" rel="noopener noreferrer" class="ag-kv-link">${label}</a>`;
+      });
+    parent.innerHTML = escaped;
+  };
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      listEl = null;
+      continue;
+    }
+    if (/^[-*]\s+/.test(line)) {
+      if (!listEl) {
+        listEl = document.createElement('ul');
+        targetEl.appendChild(listEl);
+      }
+      const li = document.createElement('li');
+      appendInline(li, line.replace(/^[-*]\s+/, ''));
+      listEl.appendChild(li);
+      continue;
+    }
+    listEl = null;
+    if (/^#{1,3}\s+/.test(line)) {
+      const h = document.createElement('div');
+      h.className = 'ag-md-h';
+      appendInline(h, line.replace(/^#{1,3}\s+/, ''));
+      targetEl.appendChild(h);
+      continue;
+    }
+    const p = document.createElement('p');
+    appendInline(p, line);
+    targetEl.appendChild(p);
+  }
+  if (!targetEl.childNodes.length) {
+    const empty = document.createElement('p');
+    empty.className = 'ag-empty';
+    empty.textContent = 'Nothing to preview.';
+    targetEl.appendChild(empty);
+  }
+}
+
+function parseCsvText(text) {
+  const rows = [];
+  let row = [];
+  let cur = '';
+  let inQuotes = false;
+  const src = String(text || '').replace(/^\uFEFF/, '');
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"' && src[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cur.trim());
+      cur = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      row.push(cur.trim());
+      if (row.some((c) => c !== '')) rows.push(row);
+      row = [];
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  row.push(cur.trim());
+  if (row.some((c) => c !== '')) rows.push(row);
+  if (rows.length < 2) return [];
+  const headers = rows[0];
+  return rows.slice(1).map((vals) => {
+    const obj = {};
+    headers.forEach((h, idx) => {
+      if (h) obj[h] = vals[idx] ?? '';
+    });
+    return obj;
+  });
+}
+
 function describeFilterValue(col, v) {
   const fmt = (x) => (x === '__any__' ? 'Has any' : x === '__none__' ? 'None' : String(x));
   if (Array.isArray(v)) {
@@ -45,6 +153,9 @@ function describeFilterValue(col, v) {
     return `${labels.slice(0, 2).join(', ')} +${labels.length - 2}`;
   }
   if (typeof v === 'object' && !Array.isArray(v)) {
+    if (v.after || v.before) {
+      return `${v.after || '…'} → ${v.before || '…'}`;
+    }
     if (v.lastMinutes) {
       const m = Number(v.lastMinutes);
       if (m < 60) return `last ${m}m`;
@@ -208,6 +319,7 @@ export function createDataGrid(container, config = {}) {
     canUndo: Boolean(crud?.canUndo),
     bulkEditOpen: false,
     bulkEditCol: editableColumns[0]?.key || '',
+    bulkEditPairs: editableColumns[0] ? [{ key: editableColumns[0].key, value: '' }] : [],
     compact: Boolean(config.compact),
     exportPrefix: config.exportPrefix || 'export',
     emptyText: config.emptyText || 'No matching items.',
@@ -355,11 +467,43 @@ export function createDataGrid(container, config = {}) {
         el.className = 'ag-chk';
         el.checked = isEdit ? Boolean(curVal) : Boolean(col.defaultValue);
       } else if (col.multiline || col.type === 'longtext') {
+        const mdBar = document.createElement('div');
+        mdBar.className = 'ag-md-bar';
+        const writeBtn = document.createElement('button');
+        writeBtn.type = 'button';
+        writeBtn.className = 'ag-btn ag-btn-sm active';
+        writeBtn.textContent = 'Write';
+        const prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.className = 'ag-btn ag-btn-sm';
+        prevBtn.textContent = 'Preview';
+        mdBar.append(writeBtn, prevBtn);
+
         el = document.createElement('textarea');
         el.rows = 4;
         el.style.resize = 'vertical';
-        el.placeholder = col.placeholder || `Enter ${col.label || col.key}...`;
+        el.placeholder = col.placeholder || `Enter ${col.label || col.key} (Markdown supported)...`;
         el.value = isEdit ? String(curVal ?? '') : '';
+
+        const prevBox = document.createElement('div');
+        prevBox.className = 'ag-md-preview';
+        prevBox.hidden = true;
+
+        writeBtn.addEventListener('click', () => {
+          writeBtn.classList.add('active');
+          prevBtn.classList.remove('active');
+          el.hidden = false;
+          prevBox.hidden = true;
+        });
+        prevBtn.addEventListener('click', () => {
+          prevBtn.classList.add('active');
+          writeBtn.classList.remove('active');
+          renderSimpleMarkdown(el.value, prevBox);
+          el.hidden = true;
+          prevBox.hidden = false;
+        });
+
+        wrap.append(mdBar, prevBox);
       } else {
         el = document.createElement('input');
         el.type = col.type === 'number' ? 'number' : 'text';
@@ -576,7 +720,6 @@ export function createDataGrid(container, config = {}) {
       viewStrip.appendChild(vb);
     }
     root.appendChild(toolbar);
-    root.appendChild(viewStrip);
 
     if (crud?.onCreate) {
       const addBtn = document.createElement('button');
@@ -604,7 +747,7 @@ export function createDataGrid(container, config = {}) {
       toolbar.appendChild(undoBtn);
     }
 
-    root.appendChild(toolbar);
+    root.appendChild(viewStrip);
 
     // Quick Filter Pills + Saved SQL Views
     if (quickFilters.length > 0 || savedViews.length > 0) {
@@ -875,23 +1018,60 @@ export function createDataGrid(container, config = {}) {
             });
             wrap.appendChild(sel);
           } else if (col.type === 'date') {
+            const curDateObj = (typeof state.filters[col.key] === 'object' && state.filters[col.key]) || {};
             const sel = document.createElement('select');
-            const curMins = state.filters[col.key]?.lastMinutes ? String(state.filters[col.key].lastMinutes) : '';
-            for (const [val, text] of [['', 'Any time'], ['15', 'Last 15 min'], ['60', 'Last 1 hour'], ['1440', 'Last 24h'], ['10080', 'Last 7 days']]) {
+            sel.className = 'ag-select';
+            const curMins = curDateObj.lastMinutes ? String(curDateObj.lastMinutes) : '';
+            for (const [val, text] of [['', 'Any time'], ['15', 'Last 15 min'], ['60', 'Last 1 hour'], ['1440', 'Last 24h'], ['10080', 'Last 7 days'], ['43200', 'Last 30 days']]) {
               const o = document.createElement('option');
               o.value = val;
               o.textContent = text;
               if (curMins === val) o.selected = true;
               sel.appendChild(o);
             }
+            const rangeRow = document.createElement('div');
+            rangeRow.className = 'ag-date-range';
+            const afterInp = document.createElement('input');
+            afterInp.type = 'date';
+            afterInp.value = curDateObj.after || '';
+            afterInp.setAttribute('aria-label', `${col.label || col.key} from date`);
+            const beforeInp = document.createElement('input');
+            beforeInp.type = 'date';
+            beforeInp.value = curDateObj.before || '';
+            beforeInp.setAttribute('aria-label', `${col.label || col.key} to date`);
+
             sel.addEventListener('change', () => {
-              if (!sel.value) delete state.filters[col.key];
-              else state.filters[col.key] = { lastMinutes: Number(sel.value) };
+              if (!sel.value) {
+                const next = { ...curDateObj };
+                delete next.lastMinutes;
+                if (!next.after && !next.before) delete state.filters[col.key];
+                else state.filters[col.key] = next;
+              } else {
+                afterInp.value = '';
+                beforeInp.value = '';
+                state.filters[col.key] = { lastMinutes: Number(sel.value) };
+              }
               state.page = 1;
               if (state.serverMode) emitQuery(true);
               renderDynamicSlots();
             });
-            wrap.appendChild(sel);
+            const syncRange = () => {
+              const next = {};
+              if (afterInp.value) next.after = afterInp.value;
+              if (beforeInp.value) next.before = beforeInp.value;
+              if (Object.keys(next).length === 0) delete state.filters[col.key];
+              else {
+                sel.value = '';
+                state.filters[col.key] = next;
+              }
+              state.page = 1;
+              if (state.serverMode) emitQuery(true);
+              renderDynamicSlots();
+            };
+            afterInp.addEventListener('change', syncRange);
+            beforeInp.addEventListener('change', syncRange);
+            rangeRow.append(afterInp, beforeInp);
+            wrap.append(sel, rangeRow);
           } else if (col.type === 'number') {
             const row = document.createElement('div');
             row.className = 'ag-inline';
@@ -1194,6 +1374,145 @@ export function createDataGrid(container, config = {}) {
         drawer.appendChild(viewRow);
       }
 
+      const openImportModal = () => {
+        if (!crud?.onBulkCreate && !crud?.onCreate) return;
+        const backdrop = document.createElement('div');
+        backdrop.className = 'ag-modal-backdrop';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-label', 'Import CSV or JSON');
+
+        const modal = document.createElement('div');
+        modal.className = 'ag-modal';
+        const head = document.createElement('div');
+        head.className = 'ag-modal-head';
+        const h3 = document.createElement('h3');
+        h3.textContent = 'Import CSV / JSON';
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'ag-btn';
+        closeBtn.textContent = 'Close';
+        const closeModal = () => backdrop.remove();
+        closeBtn.addEventListener('click', closeModal);
+        head.append(h3, closeBtn);
+
+        const body = document.createElement('div');
+        body.className = 'ag-modal-form';
+        const fileInp = document.createElement('input');
+        fileInp.type = 'file';
+        fileInp.accept = '.csv,.json,text/csv,application/json';
+        const txt = document.createElement('textarea');
+        txt.rows = 6;
+        txt.style.resize = 'vertical';
+        txt.placeholder = 'Paste JSON array or CSV rows (with header line)...';
+        const preview = document.createElement('p');
+        preview.className = 'ag-empty';
+        preview.textContent = 'Select a file or paste CSV / JSON to preview.';
+        const errEl = document.createElement('p');
+        errEl.className = 'ag-modal-error';
+        errEl.hidden = true;
+
+        let parsedItems = [];
+        const normalizeRow = (raw) => {
+          const out = {};
+          for (const c of editableColumns) {
+            const val = raw[c.key] ?? raw[c.label] ?? undefined;
+            if (val === undefined || val === '') continue;
+            if (c.type === 'number') out[c.key] = Number(val);
+            else if (c.type === 'boolean') out[c.key] = val === true || String(val).toLowerCase() === 'true' || String(val).toLowerCase() === 'yes';
+            else out[c.key] = String(val).trim();
+          }
+          return out;
+        };
+
+        const parseInput = () => {
+          errEl.hidden = true;
+          const raw = txt.value.trim();
+          if (!raw) {
+            parsedItems = [];
+            preview.textContent = 'Select a file or paste CSV / JSON to preview.';
+            impBtn.disabled = true;
+            impBtn.textContent = 'Import Rows';
+            return;
+          }
+          try {
+            let list = [];
+            if (raw.startsWith('[') || raw.startsWith('{')) {
+              const json = JSON.parse(raw);
+              list = Array.isArray(json) ? json : [json];
+            } else {
+              list = parseCsvText(raw);
+            }
+            parsedItems = list.map(normalizeRow).filter((o) => Object.keys(o).length > 0);
+            preview.textContent = parsedItems.length
+              ? `Ready to import ${parsedItems.length} record${parsedItems.length === 1 ? '' : 's'} (fields: ${Object.keys(parsedItems[0]).slice(0, 6).join(', ')}).`
+              : 'No matching editable fields detected.';
+            impBtn.disabled = parsedItems.length === 0;
+            impBtn.textContent = parsedItems.length ? `Import ${parsedItems.length}` : 'Import Rows';
+          } catch (e) {
+            parsedItems = [];
+            preview.textContent = '';
+            errEl.textContent = `Could not parse input: ${e?.message || 'invalid format'}`;
+            errEl.hidden = false;
+            impBtn.disabled = true;
+          }
+        };
+
+        fileInp.addEventListener('change', async () => {
+          const f = fileInp.files?.[0];
+          if (!f) return;
+          txt.value = await f.text();
+          parseInput();
+        });
+        txt.addEventListener('input', parseInput);
+
+        const foot = document.createElement('div');
+        foot.className = 'ag-modal-foot';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'ag-btn';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.addEventListener('click', closeModal);
+        const impBtn = document.createElement('button');
+        impBtn.type = 'button';
+        impBtn.className = 'ag-btn ag-btn-primary';
+        impBtn.disabled = true;
+        impBtn.textContent = 'Import Rows';
+        impBtn.addEventListener('click', async () => {
+          if (!parsedItems.length) return;
+          impBtn.disabled = true;
+          errEl.hidden = true;
+          try {
+            if (crud.onBulkCreate) {
+              await crud.onBulkCreate(parsedItems);
+            } else {
+              for (const item of parsedItems) await crud.onCreate(item);
+            }
+            state.canUndo = Boolean(crud.onUndo);
+            closeModal();
+          } catch (e) {
+            errEl.textContent = e?.message || 'Import failed.';
+            errEl.hidden = false;
+            impBtn.disabled = false;
+          }
+        });
+        foot.append(cancelBtn, impBtn);
+        body.append(fileInp, txt, preview, errEl, foot);
+        modal.append(head, body);
+        backdrop.appendChild(modal);
+        backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+        document.body.appendChild(backdrop);
+      };
+
+      if (crud?.onBulkCreate || crud?.onCreate) {
+        const importBtn = document.createElement('button');
+        importBtn.type = 'button';
+        importBtn.className = 'ag-btn';
+        importBtn.textContent = 'Import';
+        importBtn.addEventListener('click', openImportModal);
+        drawerFooter.append(importBtn);
+      }
+
       drawerFooter.append(csvBtn, jsonBtn, resetBtn);
       drawer.appendChild(drawerFooter);
       root.appendChild(drawer);
@@ -1368,70 +1687,124 @@ export function createDataGrid(container, config = {}) {
           bar.appendChild(actWrap);
 
           if (crud?.onBulkUpdate && state.bulkEditOpen && editableColumns.length > 0) {
-            const editRow = document.createElement('div');
-            editRow.className = 'ag-bulk-edit-row';
-
-            const colSel = document.createElement('select');
-            colSel.setAttribute('aria-label', 'Field to batch update');
-            for (const c of editableColumns) {
-              const o = document.createElement('option');
-              o.value = c.key;
-              o.textContent = c.label || c.key;
-              if (c.key === state.bulkEditCol) o.selected = true;
-              colSel.appendChild(o);
+            if (!Array.isArray(state.bulkEditPairs) || state.bulkEditPairs.length === 0) {
+              state.bulkEditPairs = [{ key: editableColumns[0].key, value: '' }];
             }
-            colSel.addEventListener('change', () => {
-              state.bulkEditCol = colSel.value;
+            const editStack = document.createElement('div');
+            editStack.className = 'ag-bulk-edit-stack';
+
+            state.bulkEditPairs.forEach((pair, pIdx) => {
+              const editRow = document.createElement('div');
+              editRow.className = 'ag-bulk-edit-row';
+
+              const colSel = document.createElement('select');
+              colSel.className = 'ag-select';
+              colSel.setAttribute('aria-label', `Field ${pIdx + 1} to batch update`);
+              for (const c of editableColumns) {
+                const o = document.createElement('option');
+                o.value = c.key;
+                o.textContent = c.label || c.key;
+                if (c.key === pair.key) o.selected = true;
+                colSel.appendChild(o);
+              }
+              const targetCol = editableColumns.find((c) => c.key === pair.key) || editableColumns[0];
+              colSel.addEventListener('change', () => {
+                pair.key = colSel.value;
+                pair.value = '';
+                renderDynamicSlots();
+              });
+              editRow.appendChild(colSel);
+
+              let valInput;
+              if (targetCol.type === 'enum' && Array.isArray(targetCol.options)) {
+                valInput = document.createElement('select');
+                valInput.className = 'ag-select';
+                for (const opt of targetCol.options) {
+                  const o = document.createElement('option');
+                  o.value = typeof opt === 'object' ? opt.value : opt;
+                  o.textContent = typeof opt === 'object' ? opt.label : opt;
+                  if (String(pair.value) === String(o.value)) o.selected = true;
+                  valInput.appendChild(o);
+                }
+                if (pair.value === '' && valInput.options.length > 0) pair.value = valInput.options[0].value;
+              } else if (targetCol.type === 'boolean') {
+                valInput = document.createElement('select');
+                valInput.className = 'ag-select';
+                for (const [v, t] of [['true', 'Yes'], ['false', 'No']]) {
+                  const o = document.createElement('option');
+                  o.value = v;
+                  o.textContent = t;
+                  if (String(pair.value) === v) o.selected = true;
+                  valInput.appendChild(o);
+                }
+                if (pair.value === '') pair.value = 'true';
+              } else {
+                valInput = document.createElement('input');
+                valInput.type = targetCol.type === 'number' ? 'number' : 'text';
+                valInput.placeholder = `New ${targetCol.label || targetCol.key}...`;
+                valInput.value = String(pair.value ?? '');
+              }
+              valInput.setAttribute('aria-label', `New value for ${targetCol.label || targetCol.key}`);
+              valInput.addEventListener('input', () => { pair.value = valInput.value; });
+              valInput.addEventListener('change', () => { pair.value = valInput.value; });
+              editRow.appendChild(valInput);
+
+              if (state.bulkEditPairs.length > 1) {
+                const rmBtn = document.createElement('button');
+                rmBtn.type = 'button';
+                rmBtn.className = 'ag-btn ag-btn-sm';
+                rmBtn.textContent = '×';
+                rmBtn.title = 'Remove field';
+                rmBtn.addEventListener('click', () => {
+                  state.bulkEditPairs.splice(pIdx, 1);
+                  renderDynamicSlots();
+                });
+                editRow.appendChild(rmBtn);
+              }
+              editStack.appendChild(editRow);
+            });
+
+            const batchFoot = document.createElement('div');
+            batchFoot.className = 'ag-inline';
+            const addFieldBtn = document.createElement('button');
+            addFieldBtn.type = 'button';
+            addFieldBtn.className = 'ag-btn ag-btn-sm';
+            addFieldBtn.textContent = '+ Field';
+            addFieldBtn.addEventListener('click', () => {
+              const used = new Set(state.bulkEditPairs.map((p) => p.key));
+              const nextCol = editableColumns.find((c) => !used.has(c.key)) || editableColumns[0];
+              state.bulkEditPairs.push({ key: nextCol.key, value: '' });
               renderDynamicSlots();
             });
-            editRow.appendChild(colSel);
-
-            const targetCol = editableColumns.find((c) => c.key === state.bulkEditCol) || editableColumns[0];
-            let valInput;
-            if (targetCol.type === 'enum' && Array.isArray(targetCol.options)) {
-              valInput = document.createElement('select');
-              for (const opt of targetCol.options) {
-                const o = document.createElement('option');
-                o.value = typeof opt === 'object' ? opt.value : opt;
-                o.textContent = typeof opt === 'object' ? opt.label : opt;
-                valInput.appendChild(o);
-              }
-            } else if (targetCol.type === 'boolean') {
-              valInput = document.createElement('select');
-              for (const [v, t] of [['true', 'Yes'], ['false', 'No']]) {
-                const o = document.createElement('option');
-                o.value = v;
-                o.textContent = t;
-                valInput.appendChild(o);
-              }
-            } else {
-              valInput = document.createElement('input');
-              valInput.type = targetCol.type === 'number' ? 'number' : 'text';
-              valInput.placeholder = `New ${targetCol.label || targetCol.key}...`;
-            }
-            valInput.setAttribute('aria-label', 'New batch value');
-            editRow.appendChild(valInput);
 
             const applyBtn = document.createElement('button');
             applyBtn.type = 'button';
             applyBtn.className = 'ag-btn ag-btn-primary';
-            applyBtn.textContent = `Apply to ${selectedRows.length}`;
+            applyBtn.textContent = `Apply ${state.bulkEditPairs.length} Field${state.bulkEditPairs.length === 1 ? '' : 's'} to ${selectedRows.length}`;
             applyBtn.addEventListener('click', async () => {
-              let val = valInput.value;
-              if (targetCol.type === 'boolean') val = val === 'true';
-              else if (targetCol.type === 'number') val = Number(val);
+              const patch = {};
+              for (const pair of state.bulkEditPairs) {
+                const tc = editableColumns.find((c) => c.key === pair.key);
+                if (!tc) continue;
+                let v = pair.value;
+                if (tc.type === 'boolean') v = String(v) === 'true';
+                else if (tc.type === 'number') v = Number(v);
+                patch[tc.key] = v;
+              }
               applyBtn.disabled = true;
               try {
-                await crud.onBulkUpdate(selectedRows, { [targetCol.key]: val });
+                await crud.onBulkUpdate(selectedRows, patch);
                 state.selectedIds.clear();
                 state.bulkEditOpen = false;
+                state.bulkEditPairs = editableColumns[0] ? [{ key: editableColumns[0].key, value: '' }] : [];
                 state.canUndo = Boolean(crud.onUndo);
               } finally {
                 applyBtn.disabled = false;
               }
             });
-            editRow.appendChild(applyBtn);
-            bar.appendChild(editRow);
+            batchFoot.append(addFieldBtn, applyBtn);
+            editStack.appendChild(batchFoot);
+            bar.appendChild(editStack);
           }
         }
         bulkSlot.appendChild(bar);
@@ -1525,7 +1898,15 @@ export function createDataGrid(container, config = {}) {
 
             const dd = document.createElement('dd');
             dd.className = `ag-kv-value${col.type === 'number' ? ' ag-kv-num' : ''}`;
-            if (formatted.startsWith('@agentmine/')) {
+            if (col.type === 'url' && isSafeHttpUrl(formatted)) {
+              const a = document.createElement('a');
+              a.className = 'ag-kv-link ag-kv-ext-link';
+              a.href = formatted;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              a.textContent = formatted.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+              dd.appendChild(a);
+            } else if (formatted.startsWith('@agentmine/')) {
               const btn = document.createElement('button');
               btn.type = 'button';
               btn.className = 'ag-kv-link';

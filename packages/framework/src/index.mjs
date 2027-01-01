@@ -75,6 +75,7 @@ function escapeHtml(str) {
 function buildAppHtml(spec) {
   const safeSlug = String(spec.slug || 'agentmine-app');
   const safeTitle = escapeHtml(spec.title || 'AgentMine App');
+  const safeBrandIcon = escapeHtml(spec.icon || 'layers');
   const safeDesc = escapeHtml(spec.description || 'Powered by @agentmine/framework.');
   const storageKey = `agentmine_${safeSlug.replace(/[^a-z0-9]/gi, '_')}_ui_v1`;
   const collections = Array.isArray(spec.collections) ? spec.collections : [];
@@ -418,7 +419,7 @@ function buildAppHtml(spec) {
 <body>
   <header class="top-bar ui-top-bar">
     <div class="top-bar-brand">
-      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-icon" data-icon="${safeBrandIcon}" data-size="16" aria-hidden="true"></span>
       <span class="brand-name">${safeTitle}</span>
       <button type="button" id="roleStatusPill" class="status-pill status-ok" title="Account and access settings">Owner</button>
     </div>
@@ -431,7 +432,7 @@ function buildAppHtml(spec) {
   </header>
 
   <aside id="appearancePopover" class="popover ui-popover hidden" role="dialog" aria-label="Appearance settings">
-    <div id="rolePreviewSection" class="popover-section hidden">
+    <div id="rolePreviewSection" data-role-preview-section="true" class="popover-section hidden">
       <span class="popover-label">Role Preview</span>
       <div class="seg-row-3">
         <button type="button" class="seg-btn active" data-set-role="owner">Owner</button>
@@ -530,6 +531,43 @@ function buildAppHtml(spec) {
 
       <div id="settings-sub-workspace" class="sub-panel active">
         <div id="adminAuthCard" class="card"></div>
+        <div class="card" id="settingsAppearanceCard" data-settings-appearance="true">
+          <h2>Appearance &amp; Controls</h2>
+          <p class="muted">Switch theme, skin, and thumb-arc hand preference. Persisted across reloads.</p>
+          <div data-role-preview-section="true" class="popover-section hidden">
+            <span class="popover-label">Role Preview</span>
+            <div class="seg-row-3">
+              <button type="button" class="seg-btn active" data-set-role="owner">Owner</button>
+              <button type="button" class="seg-btn" data-set-role="operator">Operator</button>
+              <button type="button" class="seg-btn" data-set-role="viewer">Viewer</button>
+            </div>
+          </div>
+          <div class="popover-section">
+            <span class="popover-label">Theme</span>
+            <div class="seg-row">
+              <button type="button" class="seg-btn" data-set-theme="dark">Dark</button>
+              <button type="button" class="seg-btn" data-set-theme="light">Light</button>
+            </div>
+          </div>
+          <div class="popover-section">
+            <span class="popover-label">Skin</span>
+            <div class="skin-grid">
+              <button type="button" class="seg-btn" data-set-skin="x">X</button>
+              <button type="button" class="seg-btn" data-set-skin="tiktok">TikTok</button>
+              <button type="button" class="seg-btn" data-set-skin="google">Google</button>
+              <button type="button" class="seg-btn" data-set-skin="reddit">Reddit</button>
+              <button type="button" class="seg-btn" data-set-skin="facebook">Facebook</button>
+              <button type="button" class="seg-btn" data-set-skin="microsoft">Fluent</button>
+            </div>
+          </div>
+          <div class="popover-section">
+            <span class="popover-label">Thumb Arc</span>
+            <div class="seg-row">
+              <button type="button" class="seg-btn" data-set-hand="left">Left</button>
+              <button type="button" class="seg-btn" data-set-hand="right">Right</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="settings-sub-keys" class="sub-panel">

@@ -27,8 +27,9 @@ button { cursor: pointer; }
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
 }
-.top-bar-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.top-bar-brand { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+.brand-icon { display: inline-flex; align-items: center; justify-content: center; color: var(--accent); flex-shrink: 0; }
 .brand-name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .desktop-nav { display: flex; align-items: center; gap: 4px; }
 .nav-pill {
@@ -387,10 +388,26 @@ button.status-pill:hover { filter: brightness(1.06); }
   min-width: 72px;
 }
 
-/* Mobile Thumb-Zone Bottom Nav */
+/* Mobile Thumb-Zone Bottom Nav & Zero Top-Bar Action Buttons */
 .bottom-nav { display: none; }
 @media (max-width: 780px) {
+  .top-bar { height: 42px; padding: 0 10px; }
+  .top-bar-actions { display: none; }
   .desktop-nav { display: none; }
+  .app-main { padding: 6px 6px 112px; }
+  .tab-panel > .card,
+  .sub-panel > .card {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    padding: 10px 8px;
+    box-shadow: none;
+    background: var(--bg);
+  }
+  .sub-panel > .card:nth-of-type(even),
+  .tab-panel > .card:nth-of-type(even) {
+    background: color-mix(in srgb, var(--surface-2) 45%, var(--bg));
+  }
   .tab-panel.has-subtabs { padding-bottom: 52px; }
   .bottom-nav {
     position: fixed;

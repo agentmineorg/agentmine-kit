@@ -130,7 +130,10 @@ export function matchesColumnFilter(rawVal, filter, type = 'text') {
         if (!Number.isNaN(afterTs) && (Number.isNaN(ts) || ts < afterTs)) return false;
       }
       if (filter.before) {
-        const beforeTs = toTimestamp(filter.before);
+        let beforeTs = toTimestamp(filter.before);
+        if (!Number.isNaN(beforeTs) && /^\d{4}-\d{2}-\d{2}$/.test(String(filter.before).trim())) {
+          beforeTs += 86_399_999;
+        }
         if (!Number.isNaN(beforeTs) && (Number.isNaN(ts) || ts > beforeTs)) return false;
       }
       if (filter.value) {
@@ -221,7 +224,7 @@ export function runDataQuery(rows = [], options = {}) {
   let groups = null;
   if (groupBy) {
     const groupCol = colByKey.get(groupBy) || { key: groupBy, type: 'text' };
-    const numericCols = columns.filter((c) => c.type === 'number');
+    const numericCols = columns.filter((c) => c.type === 'number' && c.aggregate !== false);
     const buckets = new Map();
     const resolveGroupLabel = (val) => {
       if (val == null || String(val).trim() === '') return '(none)';
