@@ -193,6 +193,8 @@ export function createDataGrid(container, config = {}) {
       return defaultResponsiveView();
     })(),
     expandedRowId: null,
+    openGroups: new Set(),
+    openGroupsInit: false,
     visibleCols: Array.isArray(savedState?.visibleCols) && savedState.visibleCols.length
       ? new Set(savedState.visibleCols.filter((k) => colByKey.has(k)))
       : new Set(columns.filter((c) => !c.hiddenByDefault).map((c) => c.key)),
@@ -292,13 +294,18 @@ export function createDataGrid(container, config = {}) {
       autofillBtn.className = 'ag-btn ag-btn-primary';
       autofillBtn.setAttribute('data-ai-autofill', 'true');
       autofillBtn.textContent = 'Auto-Fill Defaults';
+      const autofillNote = document.createElement('span');
+      autofillNote.className = 'ag-empty';
+      autofillNote.style.marginLeft = '6px';
       autofillBtn.addEventListener('click', async () => {
         autofillBtn.disabled = true;
+        autofillNote.textContent = '';
         try {
           const current = collectValues();
           const suggested = typeof crud.onAiAutofill === 'function'
             ? await crud.onAiAutofill(current, { isEdit, editingRow })
             : null;
+          const changed = [];
           for (const col of editableColumns) {
             const el = fieldInputs.get(col.key);
             if (!el) continue;
@@ -306,14 +313,21 @@ export function createDataGrid(container, config = {}) {
               ? suggested[col.key]
               : (col.defaultValue !== undefined ? col.defaultValue : '');
             if (nextVal === '' && el.value) continue;
+            const prev = col.type === 'boolean' ? Boolean(el.checked) : String(el.value ?? '');
+            const next = col.type === 'boolean' ? Boolean(nextVal) : String(nextVal ?? '');
+            if (prev === next) continue;
             if (col.type === 'boolean') el.checked = Boolean(nextVal);
-            else el.value = String(nextVal ?? '');
+            else el.value = next;
+            changed.push(col.label || col.key);
           }
+          autofillNote.textContent = changed.length
+            ? `Updated: ${changed.join(', ')}`
+            : 'No changes needed.';
         } finally {
           autofillBtn.disabled = false;
         }
       });
-      assistRow.appendChild(autofillBtn);
+      assistRow.append(autofillBtn, autofillNote);
       form.appendChild(assistRow);
     }
 
@@ -340,8 +354,10 @@ export function createDataGrid(container, config = {}) {
         el.type = 'checkbox';
         el.className = 'ag-chk';
         el.checked = isEdit ? Boolean(curVal) : Boolean(col.defaultValue);
-      } else if (col.multiline) {
+      } else if (col.multiline || col.type === 'longtext') {
         el = document.createElement('textarea');
+        el.rows = 4;
+        el.style.resize = 'vertical';
         el.placeholder = col.placeholder || `Enter ${col.label || col.key}...`;
         el.value = isEdit ? String(curVal ?? '') : '';
       } else {
@@ -985,6 +1001,7 @@ export function createDataGrid(container, config = {}) {
             num.textContent = `${idx + 1}.`;
 
             const sSel = document.createElement('select');
+            sSel.className = 'ag-select';
             sSel.style.flex = '1';
             for (const c of sortable) {
               const o = document.createElement('option');
@@ -1032,11 +1049,13 @@ export function createDataGrid(container, config = {}) {
       // 3. GROUP BY
       const groupable = columns.filter((c) => c.groupable);
       if (groupable.length > 0 && !state.serverMode) {
-        const grpWrap = document.createElement('label');
-        grpWrap.className = 'ag-field';
+        const grpWrap = document.createElement('div');
+        grpWrap.className = 'ag-drawer-section';
         const gLbl = document.createElement('span');
+        gLbl.className = 'ag-drawer-title';
         gLbl.textContent = 'Group By';
         const gSel = document.createElement('select');
+        gSel.className = 'ag-select';
         const noGrp = document.createElement('option');
         noGrp.value = '';
         noGrp.textContent = 'No grouping';
@@ -1064,7 +1083,7 @@ export function createDataGrid(container, config = {}) {
         colSec.setAttribute('data-select-columns', 'true');
         const colTitle = document.createElement('div');
         colTitle.className = 'ag-drawer-title';
-        colTitle.textContent = 'Visible Columns (SELECT)';
+        colTitle.textContent = 'Visible Columns';
         const colWrap = document.createElement('div');
         colWrap.className = 'ag-col-checks';
         for (const c of columns) {
@@ -1465,10 +1484,6 @@ export function createDataGrid(container, config = {}) {
             topRow.appendChild(chk);
           }
 
-          const dot = document.createElement('span');
-          dot.className = 'ag-tone-dot';
-          topRow.appendChild(dot);
-
           const primaryCol = columns.find((c) => c.type === 'text') || columns[0];
           const titleEl = document.createElement('div');
           titleEl.className = 'ag-default-title';
@@ -1856,19 +1871,59 @@ export function createDataGrid(container, config = {}) {
         };
 
         if (r.groups) {
+          if (!state.openGroupsInit) {
+            r.groups.slice(0, 3).forEach((g) => state.openGroups.add(String(g.groupValue)));
+            state.openGroupsInit = true;
+          }
+          const grpBar = document.createElement('div');
+          grpBar.className = 'ag-group-bar';
+          const grpColMeta = colByKey.get(state.groupBy);
+          const grpLbl = document.createElement('span');
+          grpLbl.className = 'ag-group-bar-lbl';
+          grpLbl.textContent = `Grouped by ${grpColMeta?.label || state.groupBy} (${r.groups.length})`;
+          const grpBtns = document.createElement('div');
+          grpBtns.className = 'ag-inline';
+          const expBtn = document.createElement('button');
+          expBtn.type = 'button';
+          expBtn.className = 'ag-btn ag-btn-sm';
+          expBtn.textContent = 'Expand All';
+          expBtn.addEventListener('click', () => {
+            r.groups.forEach((g) => state.openGroups.add(String(g.groupValue)));
+            renderDynamicSlots();
+          });
+          const colBtn = document.createElement('button');
+          colBtn.type = 'button';
+          colBtn.className = 'ag-btn ag-btn-sm';
+          colBtn.textContent = 'Collapse All';
+          colBtn.addEventListener('click', () => {
+            state.openGroups.clear();
+            renderDynamicSlots();
+          });
+          grpBtns.append(expBtn, colBtn);
+          grpBar.append(grpLbl, grpBtns);
+          bodySlot.appendChild(grpBar);
+
           const maxRowsPerGroup = Math.max(4, state.pageSize);
-          r.groups.forEach((grp, gIdx) => {
+          r.groups.forEach((grp) => {
+            const gKey = String(grp.groupValue);
             const det = document.createElement('details');
             det.className = 'ag-group';
-            det.open = gIdx < 3;
+            det.open = state.openGroups.has(gKey);
+            det.addEventListener('toggle', () => {
+              if (det.open) state.openGroups.add(gKey);
+              else state.openGroups.delete(gKey);
+            });
+            const slice = grp.rows.slice(0, maxRowsPerGroup);
             const sum = document.createElement('summary');
             sum.className = 'ag-group-head';
             const aggEntries = Object.values(grp.aggregates || {});
             const firstAgg = aggEntries[0];
             const aggSuffix = firstAgg ? ` — Total ${firstAgg.label}: ${Math.round(firstAgg.sum).toLocaleString()}` : '';
-            sum.textContent = `${grp.groupValue} (${grp.count})${aggSuffix}`;
+            const countTxt = grp.rows.length > slice.length
+              ? `showing ${slice.length} of ${grp.count}`
+              : `${grp.count}`;
+            sum.textContent = `${grp.groupValue} (${countTxt})${aggSuffix}`;
             det.appendChild(sum);
-            const slice = grp.rows.slice(0, maxRowsPerGroup);
             det.appendChild(renderByMode(slice));
             if (grp.rows.length > slice.length) {
               const moreBtn = document.createElement('button');
