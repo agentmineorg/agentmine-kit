@@ -313,6 +313,9 @@ export function createDataGrid(container, config = {}) {
     pageSize: Number(savedState?.pageSize) || Number(config.defaultPageSize) || pageSizes[0],
     activeViewId: typeof savedState?.activeViewId === 'string' ? savedState.activeViewId : '',
     drawerOpen: false,
+    viewMenuOpen: false,
+    quickSearchOpen: false,
+    expandedDetailsIds: new Set(),
     selectedIds: new Set(),
     confirmingActionIdx: null,
     confirmingDeleteRowId: null,
@@ -749,6 +752,114 @@ export function createDataGrid(container, config = {}) {
 
     root.appendChild(viewStrip);
 
+    // Compact Mobile Thumb Dock (replaces full-width 3rd fixed bar on <= 780px)
+    const thumbDock = document.createElement('div');
+    thumbDock.className = 'ag-thumb-dock';
+    thumbDock.setAttribute('aria-label', 'Quick list controls');
+
+    const activeViewMeta = viewLabels.find((v) => v.id === state.viewMode) || viewLabels[0];
+
+    if (state.viewMenuOpen) {
+      const vPop = document.createElement('div');
+      vPop.className = 'ag-thumb-view-pop';
+      for (const vm of viewLabels) {
+        const vb = document.createElement('button');
+        vb.type = 'button';
+        vb.className = `ag-view-chip${state.viewMode === vm.id ? ' active' : ''}`;
+        vb.setAttribute('data-ag-thumb-view', vm.id);
+        vb.textContent = vm.label;
+        vb.addEventListener('click', () => {
+          state.viewMode = vm.id;
+          state.viewMenuOpen = false;
+          if (vm.id === 'map' && !state.groupBy && firstGroupCol) {
+            state.groupBy = firstGroupCol.key;
+          }
+          render();
+        });
+        vPop.appendChild(vb);
+      }
+      thumbDock.appendChild(vPop);
+    }
+
+    if (state.quickSearchOpen) {
+      const sPop = document.createElement('div');
+      sPop.className = 'ag-thumb-search-pop';
+      const sInp = document.createElement('input');
+      sInp.type = 'search';
+      sInp.className = 'ag-search';
+      sInp.placeholder = state.searchPlaceholder;
+      sInp.value = state.search;
+      sInp.setAttribute('aria-label', 'Quick search');
+      sInp.addEventListener('input', () => {
+        state.search = sInp.value;
+        searchInput.value = sInp.value;
+        state.page = 1;
+        if (state.serverMode) emitQuery(false);
+        renderDynamicSlots();
+      });
+      const sClose = document.createElement('button');
+      sClose.type = 'button';
+      sClose.className = 'ag-btn ag-btn-sm';
+      sClose.textContent = state.search ? 'Clear' : 'Close';
+      sClose.addEventListener('click', () => {
+        if (state.search) {
+          state.search = '';
+          searchInput.value = '';
+          sInp.value = '';
+          state.page = 1;
+          if (state.serverMode) emitQuery(true);
+          renderDynamicSlots();
+          sClose.textContent = 'Close';
+        } else {
+          state.quickSearchOpen = false;
+          render();
+        }
+      });
+      sPop.append(sInp, sClose);
+      thumbDock.appendChild(sPop);
+      setTimeout(() => { try { sInp.focus(); } catch {} }, 20);
+    }
+
+    const dockRow = document.createElement('div');
+    dockRow.className = 'ag-thumb-dock-row';
+
+    const tSearchBtn = document.createElement('button');
+    tSearchBtn.type = 'button';
+    tSearchBtn.className = `ag-dock-btn${state.quickSearchOpen || state.search ? ' active' : ''}`;
+    tSearchBtn.textContent = 'Search';
+    tSearchBtn.addEventListener('click', () => {
+      state.quickSearchOpen = !state.quickSearchOpen;
+      state.viewMenuOpen = false;
+      state.drawerOpen = false;
+      render();
+    });
+
+    const tFilterBtn = document.createElement('button');
+    tFilterBtn.type = 'button';
+    tFilterBtn.className = `ag-dock-btn${state.drawerOpen || powerCount > 0 ? ' active' : ''}`;
+    tFilterBtn.textContent = powerCount > 0 ? `Filter (${powerCount})` : 'Filter';
+    tFilterBtn.addEventListener('click', () => {
+      state.drawerOpen = !state.drawerOpen;
+      state.viewMenuOpen = false;
+      state.quickSearchOpen = false;
+      render();
+    });
+
+    const tViewBtn = document.createElement('button');
+    tViewBtn.type = 'button';
+    tViewBtn.className = `ag-dock-btn${state.viewMenuOpen ? ' active' : ''}`;
+    tViewBtn.textContent = `${activeViewMeta.label} ▾`;
+    tViewBtn.addEventListener('click', () => {
+      state.viewMenuOpen = !state.viewMenuOpen;
+      state.quickSearchOpen = false;
+      state.drawerOpen = false;
+      render();
+    });
+
+    dockRow.append(tSearchBtn, tFilterBtn, tViewBtn);
+    thumbDock.appendChild(dockRow);
+    root.appendChild(thumbDock);
+
     // Quick Filter Pills + Saved SQL Views
     if (quickFilters.length > 0 || savedViews.length > 0) {
       const pills = document.createElement('div');
@@ -830,10 +941,34 @@ export function createDataGrid(container, config = {}) {
     chipsSlot.className = 'ag-chips-slot';
     root.appendChild(chipsSlot);
 
-    // --- Tier 2 Power Drawer ---
+    // --- Tier 2 Power Drawer (Bottom Sheet on mobile) ---
     if (state.drawerOpen) {
+      const sheetBackdrop = document.createElement('div');
+      sheetBackdrop.className = 'ag-drawer-backdrop';
+      sheetBackdrop.addEventListener('click', () => {
+        state.drawerOpen = false;
+        render();
+      });
+      root.appendChild(sheetBackdrop);
+
       const drawer = document.createElement('div');
       drawer.className = 'ag-drawer';
+
+      const drawerHead = document.createElement('div');
+      drawerHead.className = 'ag-drawer-head';
+      const drawerTitle = document.createElement('span');
+      drawerTitle.className = 'ag-drawer-head-title';
+      drawerTitle.textContent = 'Filter, Sort & Columns';
+      const drawerDoneBtn = document.createElement('button');
+      drawerDoneBtn.type = 'button';
+      drawerDoneBtn.className = 'ag-btn ag-btn-primary ag-btn-sm';
+      drawerDoneBtn.textContent = 'Done';
+      drawerDoneBtn.addEventListener('click', () => {
+        state.drawerOpen = false;
+        render();
+      });
+      drawerHead.append(drawerTitle, drawerDoneBtn);
+      drawer.appendChild(drawerHead);
 
       // 1. Typed Column Filters (WHERE)
       const filterable = columns.filter((c) => c.filterable !== false);
@@ -1872,12 +2007,18 @@ export function createDataGrid(container, config = {}) {
           }
           card.appendChild(topRow);
 
+          const showAllDetails = state.expandedDetailsIds.has(id);
+          const hiddenColsWithVals = [];
           const kvGrid = document.createElement('dl');
           kvGrid.className = 'ag-kv-grid';
           for (const col of columns) {
-            if (col === primaryCol || col.hideInMeta || !state.visibleCols.has(col.key)) continue;
+            if (col === primaryCol || col.hideInMeta) continue;
             const rawVal = row[col.key];
             if (rawVal === null || rawVal === undefined || String(rawVal).trim() === '') continue;
+            if (!state.visibleCols.has(col.key)) {
+              hiddenColsWithVals.push(col);
+              if (!showAllDetails) continue;
+            }
             let formatted = Array.isArray(rawVal) ? rawVal.join(', ') : String(rawVal);
             if (col.type === 'enum' && Array.isArray(col.options)) {
               const hit = col.options.find((o) => String(typeof o === 'object' ? o.value : o) === formatted);
@@ -1923,6 +2064,20 @@ export function createDataGrid(container, config = {}) {
             kvGrid.appendChild(item);
           }
           if (kvGrid.childNodes.length > 0) card.appendChild(kvGrid);
+          if (hiddenColsWithVals.length > 0) {
+            const detToggle = document.createElement('button');
+            detToggle.type = 'button';
+            detToggle.className = 'ag-details-toggle';
+            detToggle.textContent = showAllDetails
+              ? 'Hide details'
+              : `Details (+${hiddenColsWithVals.length})`;
+            detToggle.addEventListener('click', () => {
+              if (state.expandedDetailsIds.has(id)) state.expandedDetailsIds.delete(id);
+              else state.expandedDetailsIds.add(id);
+              renderDynamicSlots();
+            });
+            card.appendChild(detToggle);
+          }
 
           // Fixed-slot 2-zone CRUD actions (Safe Edit left-aligned, Danger Delete pinned right)
           if (crud && (crud.onUpdate || crud.onDelete)) {
