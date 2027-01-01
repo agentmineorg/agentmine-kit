@@ -645,9 +645,23 @@ export function initPlaygroundAndExplorer({
 
   document.querySelectorAll('[data-catalog-sub]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      switchSub('catalog', btn.dataset.catalogSub);
+      const sub = btn.dataset.catalogSub;
+      switchSub('catalog', sub);
+      try {
+        const u = new URL(location.href);
+        u.searchParams.set('sub', sub);
+        history.replaceState(null, '', u.pathname + u.search);
+      } catch {}
     });
   });
+
+  // Honor ?sub=<id> deep-link (e.g. /?sub=ideas from /map)
+  try {
+    const reqSub = new URLSearchParams(location.search).get('sub');
+    if (reqSub && document.querySelector(`[data-catalog-sub="${CSS.escape(reqSub)}"]`)) {
+      switchSub('catalog', reqSub);
+    }
+  } catch {}
 
   document.getElementById('pgRunContentBtn')?.addEventListener('click', runContentLab);
   document.getElementById('pgRunChartsBtn')?.addEventListener('click', runChartsLab);

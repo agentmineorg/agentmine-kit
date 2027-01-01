@@ -239,13 +239,39 @@ function buildAppHtml(spec) {
     </section>`
     : '';
 
+  const extraSubtabButtonsHtml = collections
+    .slice(1)
+    .map(
+      (c) => `<button type="button" class="ui-subtab" role="tab" aria-selected="false" data-catalog-sub="${escapeHtml(c.name)}"><span>${escapeHtml(c.tabLabel || c.label || c.name)}</span></button>`
+    )
+    .join('\n          ');
+
+  const extraSubPanelsHtml = collections
+    .slice(1)
+    .map(
+      (c) => `
+      <div id="catalog-sub-${escapeHtml(c.name)}" class="sub-panel">
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <h2>${escapeHtml(c.label || c.name)}</h2>
+              ${c.description ? `<p class="muted">${escapeHtml(c.description)}</p>` : ''}
+            </div>
+          </div>
+          <div id="grid-${escapeHtml(c.name)}"></div>
+        </div>
+      </div>`
+    )
+    .join('\n');
+
   const primarySectionHtml = playgroundEnabled
     ? `
     <section id="panel-${primaryTabId}" class="tab-panel active has-subtabs" aria-label="${primaryTabLabel}">
       <div class="ui-subtab-bar" data-subtab-bar="${primaryTabId}">
         <div class="ui-subtab-list" role="tablist" aria-label="Catalog sections">
-          <button type="button" class="ui-subtab active" role="tab" aria-selected="true" data-catalog-sub="packages"><span>Packages (23)</span></button>
+          <button type="button" class="ui-subtab active" role="tab" aria-selected="true" data-catalog-sub="packages"><span>Packages</span></button>
           <button type="button" class="ui-subtab" role="tab" aria-selected="false" data-catalog-sub="capabilities"><span>Capabilities</span></button>
+          ${extraSubtabButtonsHtml}
         </div>
       </div>
 
@@ -254,7 +280,7 @@ function buildAppHtml(spec) {
         <div class="card">
           <div class="section-head">
             <div>
-              <h2>Reusable Packages (23)</h2>
+              <h2>Reusable Packages</h2>
               <p class="muted">Zero-dependency Layer-1 ($0) libraries with verified code examples, unit tests, and live playground demos.</p>
             </div>
           </div>
@@ -272,8 +298,8 @@ function buildAppHtml(spec) {
           </div>
           <div id="grid-${escapeHtml(primaryCollection.name)}"></div>
         </div>
-        ${extraCollectionsHtml}
       </div>
+      ${extraSubPanelsHtml}
     </section>`
     : `
     <section id="panel-${primaryTabId}" class="tab-panel active" aria-label="${primaryTabLabel}">
