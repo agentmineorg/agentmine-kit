@@ -1186,7 +1186,13 @@ export function createDataGrid(container, config = {}) {
 
       const drawerBulkSlot = document.createElement('div');
       drawerBulkSlot.className = 'ag-drawer-bulk-slot';
-      drawerBody.appendChild(drawerBulkSlot);
+      const drawerChipsSlot = document.createElement('div');
+      drawerChipsSlot.className = 'ag-drawer-chips-slot';
+      const drawerPageSlot = document.createElement('div');
+      drawerPageSlot.className = 'ag-drawer-page-slot';
+      const drawerGroupSlot = document.createElement('div');
+      drawerGroupSlot.className = 'ag-drawer-group-slot';
+      drawerBody.append(drawerChipsSlot, drawerPageSlot, drawerGroupSlot, drawerBulkSlot);
 
       // Quick Filters + Saved Views as Row #1 inside Filter pane (2 taps from anywhere!)
       if (quickFilters.length > 0) {
@@ -1929,7 +1935,11 @@ export function createDataGrid(container, config = {}) {
     container.appendChild(root);
 
     function renderActiveChips() {
+      const mobileChipsHost = root.querySelector('.ag-drawer-chips-slot');
+      const isMob = (() => { try { return window.innerWidth <= 780; } catch { return false; } })();
+      const chipsTarget = (isMob && mobileChipsHost) ? mobileChipsHost : chipsSlot;
       chipsSlot.textContent = '';
+      if (mobileChipsHost) mobileChipsHost.textContent = '';
       const chips = [];
       for (const [key, val] of Object.entries(state.filters)) {
         if (!isFilterActive(val)) continue;
@@ -1980,7 +1990,7 @@ export function createDataGrid(container, config = {}) {
         chip.addEventListener('click', ch.onRemove);
         wrap.appendChild(chip);
       }
-      chipsSlot.appendChild(wrap);
+      chipsTarget.appendChild(wrap);
     }
 
     function renderDynamicSlots() {
@@ -3012,7 +3022,11 @@ export function createDataGrid(container, config = {}) {
           });
           grpBtns.appendChild(toggleAllBtn);
           grpBar.append(jumpSel, grpBtns);
-          bodySlot.appendChild(grpBar);
+          const mobileGrpHost = root.querySelector('.ag-drawer-group-slot');
+          const isMobGrp = (() => { try { return window.innerWidth <= 780; } catch { return false; } })();
+          if (mobileGrpHost) mobileGrpHost.textContent = '';
+          const grpTarget = (isMobGrp && mobileGrpHost) ? mobileGrpHost : bodySlot;
+          grpTarget.appendChild(grpBar);
 
           if (state.viewMode === 'map') {
             bodySlot.appendChild(renderMapTree(pageGroups));
@@ -3064,8 +3078,12 @@ export function createDataGrid(container, config = {}) {
         }
       }
 
-      // --- Pagination Footer ---
+      // --- Pagination Footer (lives inside Block 2 on mobile so Block 1 is 100% pure items!) ---
+      const mobilePageHost = root.querySelector('.ag-drawer-page-slot');
+      const isMobPage = (() => { try { return window.innerWidth <= 780; } catch { return false; } })();
       footerSlot.textContent = '';
+      if (mobilePageHost) mobilePageHost.textContent = '';
+      const pageTarget = (isMobPage && mobilePageHost) ? mobilePageHost : footerSlot;
       if (r.totalRows > 0 || state.serverMode) {
         const foot = document.createElement('div');
         foot.className = 'ag-pagination';
@@ -3157,7 +3175,7 @@ export function createDataGrid(container, config = {}) {
         nav.appendChild(sizeWrap);
 
         foot.appendChild(nav);
-        footerSlot.appendChild(foot);
+        pageTarget.appendChild(foot);
       }
     }
 

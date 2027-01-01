@@ -394,7 +394,7 @@ button.status-pill:hover { filter: brightness(1.06); }
   .top-bar { height: 40px; padding: 0 10px; }
   .top-bar-actions { display: none; }
   .desktop-nav { display: none; }
-  .app-main { padding: 0 0 124px; }
+  .app-main { padding: 0 0 96px; }
   .tab-panel > .card,
   .sub-panel > .card {
     border-radius: 0;
@@ -417,7 +417,7 @@ button.status-pill:hover { filter: brightness(1.06); }
   .tab-panel > .card:nth-of-type(even) {
     background: color-mix(in srgb, var(--surface-2) 45%, var(--bg));
   }
-  .tab-panel.has-subtabs { padding-bottom: 44px; }
+  .tab-panel.has-subtabs { padding-bottom: 12px; }
   .bottom-nav {
     position: fixed;
     left: 0;
@@ -426,7 +426,7 @@ button.status-pill:hover { filter: brightness(1.06); }
     z-index: 45;
     display: flex;
     flex-wrap: nowrap;
-    height: 46px;
+    height: 34px;
     padding-bottom: env(safe-area-inset-bottom, 0px);
     background: var(--surface);
     border-top: 1px solid var(--border);
@@ -438,13 +438,14 @@ button.status-pill:hover { filter: brightness(1.06); }
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 1px;
+    gap: 0;
     border: 0;
     background: transparent;
     color: var(--muted);
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 600;
+    line-height: 1.1;
   }
-  .bottom-tab svg { width: 16px; height: 16px; }
+  .bottom-tab svg { width: 13px; height: 13px; }
   .bottom-tab.active { color: var(--accent); }
 }
