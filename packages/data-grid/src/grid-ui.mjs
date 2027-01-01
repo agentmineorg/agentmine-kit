@@ -123,6 +123,9 @@ export function createDataGrid(container, config = {}) {
   if (stateStorageKey) {
     try { savedState = JSON.parse(window.localStorage.getItem(stateStorageKey) || 'null'); } catch {}
   }
+  const firstGroupCol = columns.find((c) => c.groupable) || columns.find((c) => c.type === 'enum') || columns[0];
+  let urlView = '';
+  try { urlView = new URLSearchParams(window.location.search).get('view') || ''; } catch {}
   let savedViews = [];
   if (viewsStorageKey) {
     try {
@@ -138,10 +141,17 @@ export function createDataGrid(container, config = {}) {
     sorts: Array.isArray(savedState?.sorts)
       ? savedState.sorts.map((s) => ({ ...s }))
       : (Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : []),
-    groupBy: typeof savedState?.groupBy === 'string' ? savedState.groupBy : (config.defaultGroupBy || ''),
-    viewMode: savedState?.viewMode === 'table' || savedState?.viewMode === 'cards'
-      ? savedState.viewMode
-      : (config.defaultViewMode || 'cards'),
+    groupBy: (urlView === 'map' && firstGroupCol)
+      ? firstGroupCol.key
+      : (typeof savedState?.groupBy === 'string' ? savedState.groupBy : (config.defaultGroupBy || '')),
+    viewMode: (() => {
+      try {
+        const qv = new URLSearchParams(window.location.search).get('view');
+        if (qv === 'table' || qv === 'cards' || qv === 'map') return qv;
+      } catch {}
+      if (savedState?.viewMode === 'table' || savedState?.viewMode === 'cards' || savedState?.viewMode === 'map') return savedState.viewMode;
+      return config.defaultViewMode || 'cards';
+    })(),
     visibleCols: Array.isArray(savedState?.visibleCols) && savedState.visibleCols.length
       ? new Set(savedState.visibleCols.filter((k) => colByKey.has(k)))
       : new Set(columns.filter((c) => !c.hiddenByDefault).map((c) => c.key)),
@@ -482,13 +492,18 @@ export function createDataGrid(container, config = {}) {
     });
     toolbar.appendChild(drawerBtn);
 
+    const nextViewMode = state.viewMode === 'cards' ? 'table' : (state.viewMode === 'table' ? 'map' : 'cards');
     const viewToggleBtn = document.createElement('button');
     viewToggleBtn.type = 'button';
-    viewToggleBtn.className = 'ag-btn ag-view-toggle';
-    viewToggleBtn.textContent = state.viewMode === 'table' ? 'Cards' : 'Table';
-    viewToggleBtn.title = 'Switch between Card Grid and SQL Table view';
+    viewToggleBtn.className = `ag-btn ag-view-toggle${state.viewMode === 'map' ? ' active' : ''}`;
+    viewToggleBtn.textContent = nextViewMode === 'table' ? 'Table' : (nextViewMode === 'map' ? 'Map' : 'Cards');
+    viewToggleBtn.title = 'Cycle view mode: Cards -> Table -> Map (grouped tree with full CRUD + FLAVORS)';
     viewToggleBtn.addEventListener('click', () => {
-      state.viewMode = state.viewMode === 'table' ? 'cards' : 'table';
+      state.viewMode = nextViewMode;
+      if (state.viewMode === 'map' && !state.groupBy) {
+        const firstGroupCol = columns.find((c) => c.groupable) || columns.find((c) => c.type === 'enum') || columns[0];
+        if (firstGroupCol) state.groupBy = firstGroupCol.key;
+      }
       render();
     });
     toolbar.appendChild(viewToggleBtn);
