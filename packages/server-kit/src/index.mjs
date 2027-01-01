@@ -219,13 +219,15 @@ export function serveVersionedHtml(req, res, { htmlString = null, htmlPath = nul
 /**
  * Serves `/kit/<pkg>/<file>` safely from `agentmine-kit/packages/<pkg>/src/<file>`.
  */
-export function serveKitAsset(pathname, res, kitPackagesDir) {
+export function serveKitAsset(pathname, res, kitPackagesDir, opts = {}) {
   const m = /^\/kit\/([a-z0-9-]+)\/(.+)$/.exec(String(pathname || ''));
   if (!m) return false;
   const pkgDir = path.join(kitPackagesDir, m[1], 'src');
   const target = resolveSafeSubpath(pkgDir, m[2]);
   if (!target || !fs.existsSync(target) || !fs.statSync(target).isFile()) return false;
-  return serveStaticFile(res, target, 'no-cache');
+  const cacheControl = opts.cacheControl
+    || (opts.immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=300, stale-while-revalidate=3600');
+  return serveStaticFile(res, target, cacheControl);
 }
 
 /**

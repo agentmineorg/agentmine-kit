@@ -415,6 +415,15 @@ function buildAppHtml(spec) {
   <link rel="stylesheet" href="/kit/ui-shell/tokens.css" />
   <link rel="stylesheet" href="/kit/data-grid/data-grid.css" />
   <link rel="stylesheet" href="/kit/framework/styles.css" />
+  <link rel="modulepreload" href="/kit/framework/client.mjs" />
+  <link rel="modulepreload" href="/kit/framework/playground-client.mjs" />
+  <link rel="modulepreload" href="/kit/ui-shell/index.mjs" />
+  <link rel="modulepreload" href="/kit/ui-shell/runtime.mjs" />
+  <link rel="modulepreload" href="/kit/ui-shell/icons.mjs" />
+  <link rel="modulepreload" href="/kit/data-grid/index.mjs" />
+  <link rel="modulepreload" href="/kit/data-grid/grid-ui.mjs" />
+  <link rel="modulepreload" href="/kit/data-grid/query-engine.mjs" />
+  <link rel="modulepreload" href="/kit/ui-charts/index.mjs" />
 </head>
 <body>
   <header class="top-bar ui-top-bar">
@@ -915,12 +924,13 @@ export async function defineAgentMineApp(spec = {}) {
       }
 
       if (pathname === '/app-boot.js') {
-        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+        const cc = url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'public, max-age=300';
+        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': cc });
         return res.end(bootJs);
       }
 
       if (pathname.startsWith('/kit/')) {
-        if (serveKitAsset(pathname, res, kitPackagesDir)) return;
+        if (serveKitAsset(pathname, res, kitPackagesDir, { immutable: url.searchParams.has('v') })) return;
         res.writeHead(404);
         return res.end('Not found');
       }

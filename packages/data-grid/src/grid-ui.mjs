@@ -1181,11 +1181,14 @@ export function createDataGrid(container, config = {}) {
         const fGrid = document.createElement('div');
         fGrid.className = 'ag-filter-grid';
         for (const col of filterable) {
-          const wrap = document.createElement('label');
+          const wrap = document.createElement('div');
           wrap.className = 'ag-field';
+          const lblRow = document.createElement('div');
+          lblRow.className = 'ag-field-head';
           const lbl = document.createElement('span');
           lbl.textContent = col.label || col.key;
-          wrap.appendChild(lbl);
+          lblRow.appendChild(lbl);
+          wrap.appendChild(lblRow);
 
           // Resolve discrete facet options: explicit enum options OR auto-detected low-cardinality values
           let facetOptions = null;
@@ -1253,8 +1256,9 @@ export function createDataGrid(container, config = {}) {
             const gridEl = document.createElement('div');
             gridEl.className = 'ag-facet-grid';
             const pagerEl = document.createElement('div');
-            pagerEl.className = 'ag-facet-pager';
-            box.append(gridEl, pagerEl);
+            pagerEl.className = 'ag-facet-pager-inline';
+            lblRow.appendChild(pagerEl);
+            box.appendChild(gridEl);
 
             const renderFacetItems = () => {
               gridEl.textContent = '';
@@ -2892,23 +2896,17 @@ export function createDataGrid(container, config = {}) {
 
           const grpBtns = document.createElement('div');
           grpBtns.className = 'ag-inline';
-          const expBtn = document.createElement('button');
-          expBtn.type = 'button';
-          expBtn.className = 'ag-btn ag-btn-sm';
-          expBtn.textContent = 'Expand All';
-          expBtn.addEventListener('click', () => {
-            r.groups.forEach((g) => state.openGroups.add(String(g.groupValue)));
+          const anyOpenNow = state.openGroups.size > 0;
+          const toggleAllBtn = document.createElement('button');
+          toggleAllBtn.type = 'button';
+          toggleAllBtn.className = 'ag-btn ag-btn-sm';
+          toggleAllBtn.textContent = anyOpenNow ? 'Collapse All' : 'Expand All';
+          toggleAllBtn.addEventListener('click', () => {
+            if (state.openGroups.size > 0) state.openGroups.clear();
+            else r.groups.forEach((g) => state.openGroups.add(String(g.groupValue)));
             renderDynamicSlots();
           });
-          const colBtn = document.createElement('button');
-          colBtn.type = 'button';
-          colBtn.className = 'ag-btn ag-btn-sm';
-          colBtn.textContent = 'Collapse All';
-          colBtn.addEventListener('click', () => {
-            state.openGroups.clear();
-            renderDynamicSlots();
-          });
-          grpBtns.append(expBtn, colBtn);
+          grpBtns.appendChild(toggleAllBtn);
           grpBar.append(jumpSel, grpBtns);
           bodySlot.appendChild(grpBar);
 
