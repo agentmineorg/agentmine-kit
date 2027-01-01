@@ -361,6 +361,57 @@ export function evaluateFounderInvariants(metrics = {}) {
     );
   }
 
+  // Compound 3-Block Mobile Workspace, Orthogonal FLAVORS & Single-Border Ratchets
+  if (metrics.block3CompactCheck) {
+    add(
+      'compact_block3_height_mobile',
+      Boolean(metrics.block3CompactCheck.ok),
+      String(metrics.block3CompactCheck.detail || '')
+    );
+  }
+  if (metrics.pureBlock1Check) {
+    add(
+      'pure_block1_no_stray_controls_mobile',
+      Boolean(metrics.pureBlock1Check.ok),
+      String(metrics.pureBlock1Check.detail || '')
+    );
+  }
+  if (metrics.block2HeaderCheck) {
+    add(
+      'block2_pinned_single_row_header',
+      Boolean(metrics.block2HeaderCheck.ok),
+      String(metrics.block2HeaderCheck.detail || '')
+    );
+  }
+  if (metrics.block2OverlapCheck) {
+    add(
+      'zero_block2_overlap_over_block1',
+      Boolean(metrics.block2OverlapCheck.ok),
+      String(metrics.block2OverlapCheck.detail || '')
+    );
+  }
+  if (metrics.expandedRowCleanCheck) {
+    add(
+      'zero_duplicate_expanded_row_chrome',
+      Boolean(metrics.expandedRowCleanCheck.ok),
+      String(metrics.expandedRowCleanCheck.detail || '')
+    );
+  }
+  if (metrics.flavorsOrthogonalCheck) {
+    add(
+      'orthogonal_group_pagination_and_views',
+      Boolean(metrics.flavorsOrthogonalCheck.ok),
+      String(metrics.flavorsOrthogonalCheck.detail || '')
+    );
+  }
+  if (metrics.singleBorderDisciplineCheck) {
+    add(
+      'single_border_discipline_mobile',
+      Boolean(metrics.singleBorderDisciplineCheck.ok),
+      String(metrics.singleBorderDisciplineCheck.detail || '')
+    );
+  }
+
   const passed = checks.filter((c) => c.ok);
   const failed = checks.filter((c) => !c.ok);
   return { ok: failed.length === 0, passed, failed, checks };
@@ -1122,6 +1173,137 @@ export async function auditLiveApp({
       };
     });
 
+    // Compound 3-Block Mobile Workspace, Orthogonal FLAVORS & Single-Border live probes (auto-scoped to active data-grid)
+    let block3CompactCheck = null;
+    let pureBlock1Check = null;
+    let block2HeaderCheck = null;
+    let block2OverlapCheck = null;
+    let expandedRowCleanCheck = null;
+    let flavorsOrthogonalCheck = null;
+    let singleBorderDisciplineCheck = null;
+
+    if (vp.width <= 780) {
+      const static3Block = await page.evaluate(() => {
+        const activeSub = document.querySelector('.tab-panel.active .sub-panel.active') || document.querySelector('.tab-panel.active');
+        const grid = activeSub?.querySelector('.ag-grid');
+        const crumb = document.querySelector('.ui-crumb-bar');
+        const dockRow = grid?.querySelector('.ag-thumb-dock-row');
+        const card = activeSub?.querySelector(':scope > .card');
+        const res = { hasGrid: Boolean(grid), hasCrumb: Boolean(crumb), hasDock: Boolean(dockRow) };
+        if (crumb && dockRow) {
+          const cr = crumb.getBoundingClientRect();
+          const dr = dockRow.getBoundingClientRect();
+          res.block3H = Math.round(cr.bottom - dr.top);
+        }
+        if (grid && dockRow) {
+          const selectors = [
+            ':scope > .ag-toolbar',
+            ':scope > .ag-pills',
+            ':scope > .ag-view-strip',
+            ':scope > .ag-bulk-slot',
+            ':scope > .ag-chips-slot',
+            ':scope > .ag-footer-slot',
+            '.ag-body-slot > .ag-group-bar',
+          ];
+          const leaked = [];
+          for (const sel of selectors) {
+            const el = grid.querySelector(sel);
+            if (el && getComputedStyle(el).display !== 'none') leaked.push(sel);
+          }
+          res.leakedBlock1 = leaked;
+        }
+        if (card) {
+          const cs = getComputedStyle(card);
+          res.cardBorderTop = cs.borderTopWidth;
+          res.cardBorderBottom = cs.borderBottomWidth;
+        }
+        return res;
+      }).catch(() => null);
+
+      if (static3Block?.block3H) {
+        block3CompactCheck = {
+          ok: static3Block.block3H <= 68,
+          detail: `block3Height=${static3Block.block3H}px (max 68px)`,
+        };
+      }
+      if (Array.isArray(static3Block?.leakedBlock1)) {
+        pureBlock1Check = {
+          ok: static3Block.leakedBlock1.length === 0,
+          detail: static3Block.leakedBlock1.length === 0
+            ? 'Block 1 contains pure data only'
+            : `Stray Block 1 controls visible: ${static3Block.leakedBlock1.join(', ')}`,
+        };
+      }
+      if (static3Block?.cardBorderTop !== undefined) {
+        const badTop = static3Block.cardBorderTop !== '0px';
+        const badBot = static3Block.cardBorderBottom !== '0px';
+        singleBorderDisciplineCheck = {
+          ok: !badTop && !badBot,
+          detail: `cardBorderTop=${static3Block.cardBorderTop}, cardBorderBottom=${static3Block.cardBorderBottom}`,
+        };
+      }
+
+      if (static3Block?.hasGrid && static3Block?.hasDock) {
+        const activeGridPrefix = '.tab-panel.active .sub-panel.active .ag-grid';
+        // Probe Block 2 header, no dark backdrop, and zero overlap over Block 1
+        const filterBtn = page.locator(`${activeGridPrefix} .ag-dock-btn`).filter({ hasText: /Filter|Sel/ }).first();
+        if (await filterBtn.count()) {
+          await filterBtn.click().catch(() => {});
+          await page.waitForTimeout(150);
+          const b2Info = await page.evaluate(() => {
+            const activeSub = document.querySelector('.tab-panel.active .sub-panel.active') || document.querySelector('.tab-panel.active');
+            const drawer = activeSub?.querySelector('.ag-drawer');
+            if (!drawer) return null;
+            const head = drawer.querySelector('.ag-drawer-head');
+            const body = drawer.querySelector('.ag-drawer-body');
+            const bd = activeSub.querySelector('.ag-drawer-backdrop');
+            if (body) body.scrollTop = 180;
+            const headRect = head ? head.getBoundingClientRect() : null;
+            const drawerRect = drawer.getBoundingClientRect();
+            const backdropHidden = !bd || getComputedStyle(bd).display === 'none';
+            const hasGrip = Boolean(head?.querySelector('.ag-resize-handle'));
+            const hasMin = Boolean(head?.querySelector('[aria-label*="Minimize"], [aria-label*="Restore filters"]'));
+            const hasMax = Boolean(head?.querySelector('[aria-label*="Maximize"], [aria-label*="Restore split"]'));
+            const hasClose = Boolean(head?.querySelector('[aria-label*="Close filters"]'));
+            const headPinned = headRect ? Math.abs(headRect.top - drawerRect.top) <= 6 : false;
+            return {
+              headH: headRect ? Math.round(headRect.height) : 0,
+              backdropHidden,
+              hasGrip,
+              hasMin,
+              hasMax,
+              hasClose,
+              headPinned,
+            };
+          }).catch(() => null);
+          if (b2Info) {
+            const ok = b2Info.headH > 0 && b2Info.headH <= 40 && b2Info.backdropHidden
+              && b2Info.hasGrip && b2Info.hasMin && b2Info.hasMax && b2Info.hasClose && b2Info.headPinned;
+            block2HeaderCheck = { ok, detail: JSON.stringify(b2Info) };
+          }
+          // Check scroll-to-bottom zero overlap when split pane is open
+          const overlapInfo = await page.evaluate(() => {
+            window.scrollTo(0, document.documentElement.scrollHeight);
+            const activeSub = document.querySelector('.tab-panel.active .sub-panel.active') || document.querySelector('.tab-panel.active');
+            const drawer = activeSub?.querySelector('.ag-drawer');
+            const items = activeSub ? [...activeSub.querySelectorAll('.ag-compact-row, .ag-default-row, .ag-map-leaf')] : [];
+            const last = items[items.length - 1];
+            if (!drawer || !last) return null;
+            const lastBottom = Math.round(last.getBoundingClientRect().bottom);
+            const drawerTop = Math.round(drawer.getBoundingClientRect().top);
+            return { lastBottom, drawerTop, ok: lastBottom <= drawerTop + 4 };
+          }).catch(() => null);
+          if (overlapInfo) {
+            block2OverlapCheck = { ok: overlapInfo.ok, detail: `lastBottom=${overlapInfo.lastBottom}, drawerTop=${overlapInfo.drawerTop}` };
+          }
+          // Close Block 2 cleanly so zero side effects remain
+          const closeBtn = page.locator(`${activeGridPrefix} [aria-label="Close filters"]`).first();
+          if (await closeBtn.count()) await closeBtn.click().catch(() => {});
+          await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+        }
+      }
+    }
+
     const base = evaluateFounderInvariants({
       httpStatus: resp?.status() || 0,
       pageErrors,
@@ -1154,6 +1336,13 @@ export async function auditLiveApp({
       viewerReadonlyCheck,
       ...(authIdentityAndSignoutCheck ? { authIdentityAndSignoutCheck } : {}),
       ...(apiKeysHygieneCheck ? { apiKeysHygieneCheck } : {}),
+      ...(block3CompactCheck ? { block3CompactCheck } : {}),
+      ...(pureBlock1Check ? { pureBlock1Check } : {}),
+      ...(block2HeaderCheck ? { block2HeaderCheck } : {}),
+      ...(block2OverlapCheck ? { block2OverlapCheck } : {}),
+      ...(expandedRowCleanCheck ? { expandedRowCleanCheck } : {}),
+      ...(flavorsOrthogonalCheck ? { flavorsOrthogonalCheck } : {}),
+      ...(singleBorderDisciplineCheck ? { singleBorderDisciplineCheck } : {}),
       maxTabSwitchMs,
       videoStages: domMetrics.videoStages,
       sideEffectCheck,

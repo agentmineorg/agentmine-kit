@@ -96,6 +96,49 @@ test('evaluateFounderInvariants passes healthy mobile app and catches wrapped bo
   assert.ok(failedNames.includes('zero_firefox_android_tap_highlight_trap_on_video_stages'));
 });
 
+test('evaluateFounderInvariants enforces 3-Block, Block 2 window controls, orthogonal FLAVORS & single-border discipline', () => {
+  const clean = evaluateFounderInvariants({
+    httpStatus: 200,
+    pageErrors: [],
+    consoleErrors: [],
+    scrollWidth: 390,
+    innerWidth: 390,
+    innerHeight: 844,
+    block3CompactCheck: { ok: true, detail: 'block3Height=58px' },
+    pureBlock1Check: { ok: true, detail: 'pure data' },
+    block2HeaderCheck: { ok: true, detail: 'headH=34, pinned=true' },
+    block2OverlapCheck: { ok: true, detail: 'lastBottom=339, drawerTop=415' },
+    expandedRowCleanCheck: { ok: true, detail: '0 dupes' },
+    flavorsOrthogonalCheck: { ok: true, detail: 'p1!=p2, map!=cards' },
+    singleBorderDisciplineCheck: { ok: true, detail: 'top=0px, bot=0px' },
+  });
+  assert.equal(clean.ok, true);
+
+  const regressed = evaluateFounderInvariants({
+    httpStatus: 200,
+    pageErrors: [],
+    consoleErrors: [],
+    scrollWidth: 390,
+    innerWidth: 390,
+    innerHeight: 844,
+    block3CompactCheck: { ok: false, detail: 'block3Height=133px' },
+    pureBlock1Check: { ok: false, detail: 'leaked: .ag-pills' },
+    block2HeaderCheck: { ok: false, detail: 'backdrop visible' },
+    block2OverlapCheck: { ok: false, detail: 'lastBottom=600, drawerTop=415' },
+    expandedRowCleanCheck: { ok: false, detail: 'dupCheckbox=1' },
+    flavorsOrthogonalCheck: { ok: false, detail: 'p1===p2' },
+    singleBorderDisciplineCheck: { ok: false, detail: 'cardBorderTop=1px' },
+  });
+  const failedNames = regressed.failed.map((f) => f.name);
+  assert.ok(failedNames.includes('compact_block3_height_mobile'));
+  assert.ok(failedNames.includes('pure_block1_no_stray_controls_mobile'));
+  assert.ok(failedNames.includes('block2_pinned_single_row_header'));
+  assert.ok(failedNames.includes('zero_block2_overlap_over_block1'));
+  assert.ok(failedNames.includes('zero_duplicate_expanded_row_chrome'));
+  assert.ok(failedNames.includes('orthogonal_group_pagination_and_views'));
+  assert.ok(failedNames.includes('single_border_discipline_mobile'));
+});
+
 test('summarizeWeightedFlowReport computes weighted score and runtime optimization trend', () => {
   const report = summarizeWeightedFlowReport({
     appName: 'desk',
