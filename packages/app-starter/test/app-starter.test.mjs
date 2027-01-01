@@ -4,7 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scaffoldFrameworkApp, scaffoldGoldenApp } from '../src/index.mjs';
+import {
+  DAY1_ROLES,
+  resolvePasskeyRpId,
+  resolveTenantPath,
+  scaffoldFrameworkApp,
+  scaffoldGoldenApp,
+} from '../src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const KIT_DIR = path.resolve(__dirname, '../../..');
@@ -71,6 +77,45 @@ test('scaffoldFrameworkApp generates a minimal ~35-line @agentmine/framework app
       assert.equal(list.totalRows, 1);
     } finally {
       await running.close();
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('Day-1 multi-user helpers isolate tenant paths, reject traversal, and compute shared passkey rpId', async () => {
+  assert.deepEqual([...DAY1_ROLES], ['guest', 'user', 'operator', 'owner']);
+  const aProof = resolveTenantPath('/tmp/am-data', 'alice', 'proofs', 'sync.jpg');
+  const bProof = resolveTenantPath('/tmp/am-data', 'bob', 'proofs', 'sync.jpg');
+  assert.notEqual(aProof, bProof);
+  assert.ok(aProof.endsWith('/users/alice/proofs/sync.jpg'));
+  assert.ok(bProof.endsWith('/users/bob/proofs/sync.jpg'));
+  assert.throws(() => resolveTenantPath('/tmp/am-data', '../owner', 'proofs', 'sync.jpg'));
+  assert.throws(() => resolveTenantPath('/tmp/am-data', 'alice', 'unknown', 'x'));
+  assert.equal(resolvePasskeyRpId('app-a.example.com', 'example.com'), 'example.com');
+  assert.equal(resolvePasskeyRpId('127.0.0.1:4320', 'example.com'), 'localhost');
+  assert.equal(resolvePasskeyRpId('solo.example.org', ''), 'solo.example.org');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'am-day1-'));
+  const appDir = path.join(tmpRoot, 'day1-app');
+  try {
+    scaffoldGoldenApp({ targetDir: appDir, slug: 'day1-app', title: 'Day 1 App', port: 4397, kitDir: KIT_DIR });
+    const mod = await import(path.join(appDir, 'src/server.mjs'));
+    const app = mod.createAppServer();
+    await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${app.server.address().port}`;
+    try {
+      const cfg = await fetch(`${base}/api/auth/config`).then((r) => r.json());
+      assert.equal(cfg.ok, true);
+      assert.equal(cfg.demoEnabled, true);
+      assert.deepEqual(cfg.roles, ['guest', 'user', 'operator', 'owner']);
+      assert.equal(cfg.passkeyRpId, 'localhost');
+      const demo = await fetch(`${base}/api/auth/demo`, { method: 'POST' }).then((r) => r.json());
+      assert.equal(demo.ok, true);
+      assert.equal(demo.demoSandbox, true);
+      assert.equal(demo.user.role, 'guest');
+    } finally {
+      await app.close();
     }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });

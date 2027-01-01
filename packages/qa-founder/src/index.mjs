@@ -1691,3 +1691,79 @@ export async function auditVisualCraftL3Fast(page, {
     clearTimeout(timer);
   }
 }
+
+export function auditTenantIsolation({
+  pathResolver,
+  buckets = ['db', 'media', 'proofs', 'keys'],
+  aliceId = 'alice',
+  bobId = 'bob',
+  traversalProbes = ['../owner', 'alice/bob', ''],
+  jobResults = null,
+} = {}) {
+  const checks = [];
+  const push = (name, ok, detail) => checks.push({ name, ok: Boolean(ok), detail });
+
+  if (typeof pathResolver === 'function') {
+    for (const bucket of buckets) {
+      let alicePath = '';
+      let bobPath = '';
+      try {
+        alicePath = String(pathResolver(aliceId, bucket));
+        bobPath = String(pathResolver(bobId, bucket));
+        const distinct = Boolean(alicePath && bobPath && alicePath !== bobPath);
+        const scoped = alicePath.includes(aliceId) && bobPath.includes(bobId);
+        push(
+          `tenant_bucket_isolated_${bucket}`,
+          distinct && scoped,
+          distinct && scoped
+            ? `${bucket}: alice and bob isolated`
+            : `${bucket}: collision or unscoped path (alice=${alicePath}, bob=${bobPath})`
+        );
+      } catch (err) {
+        push(`tenant_bucket_isolated_${bucket}`, false, `${bucket}: threw ${err?.message || err}`);
+      }
+    }
+
+    const rejectedAll = [];
+    const leaked = [];
+    for (const probe of traversalProbes) {
+      try {
+        const out = pathResolver(probe, buckets[0] || 'proofs');
+        leaked.push(`${JSON.stringify(probe)} -> ${out}`);
+      } catch {
+        rejectedAll.push(probe);
+      }
+    }
+    push(
+      'tenant_traversal_rejected',
+      leaked.length === 0,
+      leaked.length === 0
+        ? `Rejected ${rejectedAll.length} unsafe tenant ID probe(s)`
+        : `Unsafe tenant ID(s) accepted: ${leaked.join('; ')}`
+    );
+  }
+
+  if (Array.isArray(jobResults)) {
+    const dishonest = jobResults.filter((r) => {
+      const hasSucceeded = Array.isArray(r.succeeded) ? r.succeeded.length > 0 : Boolean(r.succeeded);
+      const hasUnsupported = Array.isArray(r.unsupported) ? r.unsupported.length > 0 : false;
+      const claimsDone = r.ok === true || r.status === 'scheduled' || r.status === 'done';
+      return claimsDone && (!hasSucceeded || hasUnsupported);
+    });
+    push(
+      'honest_job_status_no_false_success',
+      dishonest.length === 0,
+      dishonest.length === 0
+        ? `All ${jobResults.length} job result(s) report honest status`
+        : `False success detected in ${dishonest.length} job result(s)`
+    );
+  }
+
+  const failed = checks.filter((c) => !c.ok);
+  return {
+    ok: failed.length === 0,
+    passed: checks.length - failed.length,
+    checks,
+    failed,
+  };
+}

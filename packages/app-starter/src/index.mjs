@@ -1,6 +1,43 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+export const DAY1_ROLES = Object.freeze(['guest', 'user', 'operator', 'owner']);
+
+export const TENANT_BUCKETS = Object.freeze(['db', 'media', 'proofs', 'keys', 'runtime', 'exports']);
+
+const SAFE_TENANT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
+
+export function assertSafeTenantId(userId) {
+  const id = String(userId ?? '').trim();
+  if (!SAFE_TENANT_ID_RE.test(id)) {
+    throw new Error(`Invalid tenant userId "${id}". Must match ${SAFE_TENANT_ID_RE}`);
+  }
+  return id;
+}
+
+export function resolveTenantPath(dataDir, userId, bucket, ...segments) {
+  const safeUser = assertSafeTenantId(userId);
+  const safeBucket = String(bucket ?? '').trim();
+  if (!TENANT_BUCKETS.includes(safeBucket)) {
+    throw new Error(`Invalid tenant bucket "${safeBucket}". Expected one of: ${TENANT_BUCKETS.join(', ')}`);
+  }
+  const base = path.resolve(dataDir, 'users', safeUser, safeBucket);
+  const cleanSegs = segments.map((s) => path.basename(String(s ?? '')));
+  const target = path.resolve(base, ...cleanSegs);
+  if (target !== base && !target.startsWith(base + path.sep)) {
+    throw new Error(`Tenant path escaped sandbox for user "${safeUser}"`);
+  }
+  return target;
+}
+
+export function resolvePasskeyRpId(hostname, rootDomain = '') {
+  const host = String(hostname || 'localhost').trim().toLowerCase().replace(/:\d+$/, '');
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') return 'localhost';
+  const root = String(rootDomain || '').trim().toLowerCase().replace(/^\.+/, '');
+  if (root && (host === root || host.endsWith(`.${root}`))) return root;
+  return host;
+}
+
 export function slugifyAppName(raw) {
   return String(raw || '')
     .trim()
@@ -359,9 +396,35 @@ export function createAppServer() {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
     const pathname = url.pathname;
+    const reqHost = String(req.headers.host || 'localhost').replace(/:\\d+$/, '');
+    const rootDomain = String(process.env.PASSKEY_ROOT_DOMAIN || '').trim().toLowerCase();
+    const passkeyRpId = (rootDomain && (reqHost === rootDomain || reqHost.endsWith('.' + rootDomain)))
+      ? rootDomain
+      : (reqHost === '127.0.0.1' ? 'localhost' : reqHost);
     if (pathname === '/api/health') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify({ ok: true, service: '${safeSlug}' }));
+      return res.end(JSON.stringify({ ok: true, service: '${safeSlug}', multiUserReady: true }));
+    }
+    if (pathname === '/api/auth/config' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({
+        ok: true,
+        roles: ['guest', 'user', 'operator', 'owner'],
+        demoEnabled: true,
+        passkeyRpId,
+      }));
+    }
+    if (pathname === '/api/auth/demo' && req.method === 'POST') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        'Set-Cookie': 'am_session=demo_sandbox; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400',
+      });
+      return res.end(JSON.stringify({
+        ok: true,
+        demoSandbox: true,
+        user: { id: 'demo', role: 'guest', name: 'Guest Demo' },
+      }));
     }
     if (pathname === '/api/bootstrap') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

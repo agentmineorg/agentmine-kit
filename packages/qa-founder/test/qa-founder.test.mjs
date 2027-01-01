@@ -5,6 +5,7 @@ import {
   parseViewport,
   computeContrastRatio,
   summarizeWeightedFlowReport,
+  auditTenantIsolation,
 } from '../src/index.mjs';
 
 test('parseViewport parses strings and objects safely', () => {
@@ -119,4 +120,31 @@ test('computeContrastRatio measures WCAG 2.1 contrast accurately', () => {
   assert.equal(computeContrastRatio({ r: 255, g: 255, b: 255 }, { r: 255, g: 255, b: 255 }), 1);
   assert.ok(computeContrastRatio({ r: 11, g: 87, b: 208 }, { r: 255, g: 255, b: 255 }) >= 6.0);
   assert.ok(computeContrastRatio({ r: 186, g: 230, b: 253 }, { r: 227, g: 242, b: 253 }) < 1.5);
+});
+
+test('auditTenantIsolation passes isolated tenant resolvers and catches shared buckets, traversal & false success', () => {
+  const pass = auditTenantIsolation({
+    pathResolver: (userId, bucket) => {
+      if (!/^[a-z0-9_-]+$/i.test(String(userId))) throw new Error('unsafe');
+      return `/tmp/data/users/${userId}/${bucket}`;
+    },
+    jobResults: [
+      { ok: true, status: 'sent_unverified', succeeded: ['youtube'], unsupported: [] },
+      { ok: false, status: 'partial', succeeded: ['x'], unsupported: ['reddit'] },
+    ],
+  });
+  assert.equal(pass.ok, true);
+
+  const fail = auditTenantIsolation({
+    pathResolver: (_userId, bucket) => `/tmp/data/${bucket}/shared.jpg`,
+    jobResults: [
+      { ok: true, status: 'scheduled', succeeded: [], unsupported: [] },
+      { ok: true, status: 'scheduled', succeeded: ['x'], unsupported: ['reddit'] },
+    ],
+  });
+  assert.equal(fail.ok, false);
+  const failedNames = fail.failed.map((f) => f.name);
+  assert.ok(failedNames.includes('tenant_bucket_isolated_proofs'));
+  assert.ok(failedNames.includes('tenant_traversal_rejected'));
+  assert.ok(failedNames.includes('honest_job_status_no_false_success'));
 });
