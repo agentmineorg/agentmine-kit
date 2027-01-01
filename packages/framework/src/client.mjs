@@ -146,7 +146,7 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
   }
 
   async function refreshCollection(colSpec) {
-    const data = await api(`/api/collections/${encodeURIComponent(colSpec.name)}?page=1&pageSize=200`);
+    const data = await api(`/api/collections/${encodeURIComponent(colSpec.name)}?page=1&pageSize=1000`);
     const grid = grids.get(colSpec.name);
     if (grid) {
       grid.setRows(data.filteredRows || data.pageRows || [], { canUndo: Boolean(data.canUndo) });

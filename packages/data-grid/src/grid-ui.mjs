@@ -238,11 +238,26 @@ export function createDataGrid(container, config = {}) {
   let urlView = '';
   let urlQuery = '';
   let urlGroup = '';
+  let urlFilters = null;
+  let urlSorts = null;
   try {
     const sp = new URLSearchParams(window.location.search);
     urlView = sp.get('view') || '';
     urlQuery = sp.get('q') || '';
     urlGroup = sp.get('group') || '';
+    const fRaw = sp.get('f');
+    if (fRaw) {
+      const parsedF = JSON.parse(fRaw);
+      if (parsedF && typeof parsedF === 'object' && !Array.isArray(parsedF)) urlFilters = parsedF;
+    }
+    const sRaw = sp.get('s');
+    if (sRaw) {
+      const parsedS = sRaw.split(',').map((tok) => {
+        const [k, d] = tok.split(':');
+        return k && colByKey.has(k) ? { key: k, dir: d === 'desc' ? 'desc' : 'asc' } : null;
+      }).filter(Boolean);
+      if (parsedS.length > 0) urlSorts = parsedS;
+    }
   } catch {}
   let savedViews = [];
   if (viewsStorageKey) {
@@ -279,7 +294,6 @@ export function createDataGrid(container, config = {}) {
 
   const getPrimaryBadge = (row) => {
     if (!row || typeof row !== 'object') return '';
-    if (String(row.isGem ?? '').toLowerCase() === 'yes') return 'Gem';
     if (row.status) {
       const s = String(row.status);
       const col = colByKey.get('status');
@@ -295,10 +309,10 @@ export function createDataGrid(container, config = {}) {
   const state = {
     rows: Array.isArray(config.rows) ? config.rows : [],
     search: urlQuery || (typeof savedState?.search === 'string' ? savedState.search : ''),
-    filters: savedState?.filters && typeof savedState.filters === 'object' ? { ...savedState.filters } : {},
-    sorts: Array.isArray(savedState?.sorts)
+    filters: urlFilters || (savedState?.filters && typeof savedState.filters === 'object' ? { ...savedState.filters } : {}),
+    sorts: urlSorts || (Array.isArray(savedState?.sorts)
       ? savedState.sorts.map((s) => ({ ...s }))
-      : (Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : []),
+      : (Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : [])),
     groupBy: urlGroup
       ? urlGroup
       : (urlView === 'map' && firstGroupCol)
@@ -367,6 +381,14 @@ export function createDataGrid(container, config = {}) {
         if (state.viewMode) sp.set('view', state.viewMode);
         if (state.search) sp.set('q', state.search); else sp.delete('q');
         if (state.groupBy) sp.set('group', state.groupBy); else sp.delete('group');
+        const activeEntries = Object.entries(state.filters || {}).filter(([, v]) => isFilterActive(v));
+        if (activeEntries.length > 0) sp.set('f', JSON.stringify(Object.fromEntries(activeEntries)));
+        else sp.delete('f');
+        if (state.sorts.length > 0 && !isDefaultSortOnly()) {
+          sp.set('s', state.sorts.map((s) => `${s.key}:${s.dir === 'desc' ? 'desc' : 'asc'}`).join(','));
+        } else {
+          sp.delete('s');
+        }
         const nextUrl = `${window.location.pathname}?${sp.toString()}${window.location.hash || ''}`;
         if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash || ''}`) {
           window.history.replaceState(null, '', nextUrl);
@@ -861,9 +883,11 @@ export function createDataGrid(container, config = {}) {
 
     const tFilterBtn = document.createElement('button');
     tFilterBtn.type = 'button';
-    tFilterBtn.className = `ag-dock-btn${state.drawerOpen || powerCount > 0 ? ' active' : ''}`;
-    tFilterBtn.textContent = powerCount > 0 ? `Filter (${powerCount})` : 'Filter';
-    tFilterBtn.setAttribute('aria-label', 'Open filter split pane');
+    tFilterBtn.className = `ag-dock-btn${state.drawerOpen || powerCount > 0 || state.selectedIds.size > 0 ? ' active' : ''}`;
+    tFilterBtn.textContent = state.selectedIds.size > 0
+      ? `Sel (${state.selectedIds.size})`
+      : powerCount > 0 ? `Filter (${powerCount})` : 'Filter';
+    tFilterBtn.setAttribute('aria-label', 'Open controls and filter split pane');
     tFilterBtn.addEventListener('click', () => {
       state.drawerOpen = !state.drawerOpen;
       state.viewMenuOpen = false;
@@ -895,9 +919,10 @@ export function createDataGrid(container, config = {}) {
     const tSortBtn = document.createElement('button');
     tSortBtn.type = 'button';
     const firstSort = state.sorts[0];
+    const firstSortLabel = firstSort ? (colByKey.get(firstSort.key)?.label || firstSort.key).split(' ')[0].slice(0, 7) : 'Sort';
     tSortBtn.className = `ag-dock-btn${!isDefaultSortOnly() ? ' active' : ''}`;
-    tSortBtn.textContent = firstSort ? `Sort ${firstSort.dir === 'desc' ? '↓' : '↑'}` : 'Sort';
-    tSortBtn.title = 'Flip primary sort order';
+    tSortBtn.textContent = firstSort ? `${firstSortLabel} ${firstSort.dir === 'desc' ? '↓' : '↑'}` : 'Sort';
+    tSortBtn.title = firstSort ? `Flip sort: ${colByKey.get(firstSort.key)?.label || firstSort.key}` : 'Flip primary sort order';
     tSortBtn.addEventListener('click', () => {
       if (state.sorts.length > 0) {
         state.sorts[0].dir = state.sorts[0].dir === 'desc' ? 'asc' : 'desc';
@@ -1135,7 +1160,35 @@ export function createDataGrid(container, config = {}) {
         state.drawerScrollTop = drawerBody.scrollTop;
       }, { passive: true });
 
-      // Quick Filters as Row #1 inside Filter pane (2 taps from anywhere!)
+      // Actions row (+ Add / Undo) + Bulk Selection slot placed inside Block 2 so Block 1 stays 100% pure items!
+      const b2Actions = document.createElement('div');
+      b2Actions.className = 'ag-drawer-top-actions';
+      if (crud?.onCreate) {
+        const b2Add = document.createElement('button');
+        b2Add.type = 'button';
+        b2Add.className = 'ag-btn ag-btn-primary ag-btn-sm';
+        b2Add.textContent = crud.addLabel || '+ Add';
+        b2Add.addEventListener('click', () => openCrudModal(null));
+        b2Actions.appendChild(b2Add);
+      }
+      if (crud?.onUndo && state.canUndo) {
+        const b2Undo = document.createElement('button');
+        b2Undo.type = 'button';
+        b2Undo.className = 'ag-btn ag-btn-sm';
+        b2Undo.textContent = 'Undo';
+        b2Undo.addEventListener('click', async () => {
+          b2Undo.disabled = true;
+          try { await crud.onUndo(); } finally { b2Undo.disabled = false; }
+        });
+        b2Actions.appendChild(b2Undo);
+      }
+      if (b2Actions.childNodes.length > 0) drawerBody.appendChild(b2Actions);
+
+      const drawerBulkSlot = document.createElement('div');
+      drawerBulkSlot.className = 'ag-drawer-bulk-slot';
+      drawerBody.appendChild(drawerBulkSlot);
+
+      // Quick Filters + Saved Views as Row #1 inside Filter pane (2 taps from anywhere!)
       if (quickFilters.length > 0) {
         const qfSec = document.createElement('div');
         qfSec.className = 'ag-drawer-section';
@@ -1588,6 +1641,8 @@ export function createDataGrid(container, config = {}) {
         }
         gSel.addEventListener('change', () => {
           state.groupBy = gSel.value;
+          state.openGroups.clear();
+          state.openGroupsInit = false;
           state.page = 1;
           renderDynamicSlots();
         });
@@ -1659,9 +1714,12 @@ export function createDataGrid(container, config = {}) {
       resetBtn.textContent = '↺ Reset All';
       resetBtn.addEventListener('click', () => {
         state.search = '';
+        searchInput.value = '';
         state.filters = {};
         state.sorts = Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : [];
         state.groupBy = '';
+        state.openGroups.clear();
+        state.openGroupsInit = false;
         state.visibleCols = new Set(columns.filter((c) => !c.hiddenByDefault).map((c) => c.key));
         state.page = 1;
         state.activeViewId = '';
@@ -1938,12 +1996,20 @@ export function createDataGrid(container, config = {}) {
       const pc = countActivePowerControls();
       drawerBtn.textContent = pc > 0 ? `Filters (${pc})` : 'Filter';
       drawerBtn.classList.toggle('active', state.drawerOpen || pc > 0);
+      tFilterBtn.textContent = state.selectedIds.size > 0
+        ? `Sel (${state.selectedIds.size})`
+        : pc > 0 ? `Filter (${pc})` : 'Filter';
+      tFilterBtn.classList.toggle('active', state.drawerOpen || pc > 0 || state.selectedIds.size > 0);
       renderActiveChips();
 
-      // --- Bulk Selection & 2-Tap Safe Action Bar ---
+      // --- Bulk Selection & 2-Tap Safe Action Bar (lives inside Block 2 on mobile when open, keeping Block 1 pure!) ---
+      const mobileDrawerBulkHost = root.querySelector('.ag-drawer-bulk-slot');
+      const isMobileViewport = (() => { try { return window.innerWidth <= 780; } catch { return false; } })();
+      const activeBulkTarget = (isMobileViewport && mobileDrawerBulkHost) ? mobileDrawerBulkHost : bulkSlot;
       bulkSlot.textContent = '';
+      if (mobileDrawerBulkHost) mobileDrawerBulkHost.textContent = '';
       const hasBulkControls = bulkActions.length > 0 || Boolean(crud?.onBulkUpdate);
-      if (hasBulkControls && selectableRows.length > 0) {
+      if (hasBulkControls && selectableRows.length > 0 && (!isMobileViewport || mobileDrawerBulkHost)) {
         const bar = document.createElement('div');
         bar.className = `ag-bulk-bar${state.selectedIds.size > 0 ? ' has-selection' : ''}`;
 
@@ -2150,7 +2216,7 @@ export function createDataGrid(container, config = {}) {
             bar.appendChild(editStack);
           }
         }
-        bulkSlot.appendChild(bar);
+        activeBulkTarget.appendChild(bar);
       }
 
       // --- Body ---
@@ -2863,20 +2929,53 @@ export function createDataGrid(container, config = {}) {
         };
 
         if (r.groups) {
+          // True orthogonal FLAVORS: paginate globally on r.pageRows (1-10 of 300, 11-20 of 300, etc.)
+          // and group those EXACT pageRows while showing honest per-group totals + Jump to group's page!
+          const groupColMeta = colByKey.get(state.groupBy) || { key: state.groupBy, type: 'text' };
+          const resolveGLabel = (row) => {
+            const raw = typeof groupColMeta.accessor === 'function' ? groupColMeta.accessor(row) : row?.[groupColMeta.key];
+            if (raw == null || String(raw).trim() === '') return '(none)';
+            const s = String(raw).trim();
+            if (groupColMeta.type === 'enum' && Array.isArray(groupColMeta.options)) {
+              const hit = groupColMeta.options.find((o) => String(typeof o === 'object' ? o.value : o) === s);
+              if (hit && typeof hit === 'object' && hit.label) return hit.label;
+            }
+            return s;
+          };
+          const pageGroupMap = new Map();
+          for (const row of r.pageRows) {
+            const gLabel = resolveGLabel(row);
+            if (!pageGroupMap.has(gLabel)) pageGroupMap.set(gLabel, []);
+            pageGroupMap.get(gLabel).push(row);
+          }
+          const totalByGroup = new Map(r.groups.map((g) => [String(g.groupValue), g]));
+          const pageGroups = [...pageGroupMap.entries()].map(([gVal, rows]) => {
+            const fullGrp = totalByGroup.get(gVal);
+            return {
+              groupKey: state.groupBy,
+              groupValue: gVal,
+              count: fullGrp ? fullGrp.count : rows.length,
+              pageCount: rows.length,
+              rows,
+              allRows: fullGrp ? fullGrp.rows : rows,
+              aggregates: fullGrp ? fullGrp.aggregates : {},
+            };
+          });
+
           if (!state.openGroupsInit) {
-            r.groups.slice(0, 3).forEach((g) => state.openGroups.add(String(g.groupValue)));
+            pageGroups.forEach((g) => state.openGroups.add(String(g.groupValue)));
             state.openGroupsInit = true;
           }
           tGroupBtn.textContent = state.openGroups.size > 0 ? 'Fold' : 'Unfold';
+
           const grpBar = document.createElement('div');
           grpBar.className = 'ag-group-bar';
-          const grpColMeta = colByKey.get(state.groupBy);
           const jumpSel = document.createElement('select');
           jumpSel.className = 'ag-group-jump';
           jumpSel.setAttribute('aria-label', 'Jump to group');
           const defOpt = document.createElement('option');
           defOpt.value = '';
-          defOpt.textContent = `${grpColMeta?.label || state.groupBy} (${r.groups.length})`;
+          defOpt.textContent = `${groupColMeta.label || state.groupBy} (${r.groups.length})`;
           jumpSel.appendChild(defOpt);
           r.groups.forEach((g) => {
             const o = document.createElement('option');
@@ -2888,6 +2987,11 @@ export function createDataGrid(container, config = {}) {
             const targetKey = jumpSel.value;
             jumpSel.value = '';
             if (!targetKey) return;
+            // Jump directly to the exact page containing the first item of that group!
+            const targetIdx = r.filteredRows.findIndex((row) => resolveGLabel(row) === targetKey);
+            if (targetIdx >= 0) {
+              state.page = Math.floor(targetIdx / r.pageSize) + 1;
+            }
             state.openGroups.add(targetKey);
             renderDynamicSlots();
             const targetEl = bodySlot.querySelector(`[data-group-anchor="${CSS.escape(targetKey)}"]`);
@@ -2903,7 +3007,7 @@ export function createDataGrid(container, config = {}) {
           toggleAllBtn.textContent = anyOpenNow ? 'Collapse All' : 'Expand All';
           toggleAllBtn.addEventListener('click', () => {
             if (state.openGroups.size > 0) state.openGroups.clear();
-            else r.groups.forEach((g) => state.openGroups.add(String(g.groupValue)));
+            else pageGroups.forEach((g) => state.openGroups.add(String(g.groupValue)));
             renderDynamicSlots();
           });
           grpBtns.appendChild(toggleAllBtn);
@@ -2911,10 +3015,9 @@ export function createDataGrid(container, config = {}) {
           bodySlot.appendChild(grpBar);
 
           if (state.viewMode === 'map') {
-            bodySlot.appendChild(renderMapTree(r.groups));
+            bodySlot.appendChild(renderMapTree(pageGroups));
           } else {
-            const maxRowsPerGroup = Math.max(4, state.pageSize);
-            r.groups.forEach((grp) => {
+            pageGroups.forEach((grp) => {
               const gKey = String(grp.groupValue);
               const det = document.createElement('details');
               det.className = 'ag-group';
@@ -2924,29 +3027,29 @@ export function createDataGrid(container, config = {}) {
                 if (det.open) state.openGroups.add(gKey);
                 else state.openGroups.delete(gKey);
               });
-              const slice = grp.rows.slice(0, maxRowsPerGroup);
               const sum = document.createElement('summary');
               sum.className = 'ag-group-head';
               const aggEntries = Object.values(grp.aggregates || {});
               const firstAgg = aggEntries[0];
               const aggSuffix = firstAgg ? ` — Total ${firstAgg.label}: ${Math.round(firstAgg.sum).toLocaleString()}` : '';
-              const countTxt = grp.rows.length > slice.length
-                ? `showing ${slice.length} of ${grp.count}`
+              const countTxt = grp.count > grp.pageCount
+                ? `${grp.pageCount} of ${grp.count}`
                 : `${grp.count}`;
               sum.textContent = `${grp.groupValue} (${countTxt})${aggSuffix}`;
               det.appendChild(sum);
-              det.appendChild(renderByMode(slice));
-              if (grp.rows.length > slice.length) {
-                const moreBtn = document.createElement('button');
-                moreBtn.type = 'button';
-                moreBtn.className = 'ag-btn';
-                moreBtn.style.marginTop = '6px';
-                moreBtn.textContent = `Show all ${grp.rows.length} in ${grp.groupValue}`;
-                moreBtn.addEventListener('click', () => {
-                  moreBtn.remove();
-                  det.appendChild(renderByMode(grp.rows.slice(slice.length)));
+              det.appendChild(renderByMode(grp.rows));
+              if (grp.count > grp.pageCount) {
+                const filterBtn = document.createElement('button');
+                filterBtn.type = 'button';
+                filterBtn.className = 'ag-btn ag-btn-sm';
+                filterBtn.style.marginTop = '6px';
+                filterBtn.textContent = `Filter to all ${grp.count} in ${grp.groupValue}`;
+                filterBtn.addEventListener('click', () => {
+                  state.filters[state.groupBy] = [grp.groupValue];
+                  state.page = 1;
+                  render();
                 });
-                det.appendChild(moreBtn);
+                det.appendChild(filterBtn);
               }
               bodySlot.appendChild(det);
             });
@@ -2986,6 +3089,7 @@ export function createDataGrid(container, config = {}) {
           b.disabled = disabled;
           b.addEventListener('click', () => {
             state.page = targetPage;
+            state.openGroupsInit = false;
             if (state.serverMode) emitQuery(true);
             renderDynamicSlots();
           });
@@ -3005,6 +3109,7 @@ export function createDataGrid(container, config = {}) {
         pageInput.addEventListener('change', () => {
           const want = Math.min(r.totalPages, Math.max(1, Math.floor(Number(pageInput.value) || 1)));
           state.page = want;
+          state.openGroupsInit = false;
           if (state.serverMode) emitQuery(true);
           renderDynamicSlots();
         });
@@ -3022,18 +3127,19 @@ export function createDataGrid(container, config = {}) {
         sizeInput.type = 'number';
         sizeInput.className = 'ag-page-size ag-page-input';
         sizeInput.min = '1';
-        sizeInput.max = '500';
+        sizeInput.max = '1000';
         sizeInput.step = '1';
         sizeInput.inputMode = 'numeric';
         sizeInput.setAttribute('aria-label', 'Items per page');
         sizeInput.value = String(state.pageSize);
         const applyPageSize = () => {
           const parsed = Math.floor(Number(sizeInput.value));
-          const next = Number.isFinite(parsed) && parsed >= 1 ? Math.min(500, parsed) : pageSizes[0];
+          const next = Number.isFinite(parsed) && parsed >= 1 ? Math.min(1000, parsed) : pageSizes[0];
           sizeInput.value = String(next);
           if (next === state.pageSize) return;
           state.pageSize = next;
           state.page = 1;
+          state.openGroupsInit = false;
           if (state.serverMode) emitQuery(true);
           renderDynamicSlots();
         };

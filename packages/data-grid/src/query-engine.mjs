@@ -214,7 +214,7 @@ export function runDataQuery(rows = [], options = {}) {
 
   // 3. GROUP BY BEFORE LIMIT/OFFSET pagination (true SQL semantics, including M:N multi-value fields!)
   const filteredCount = sortedRows.length;
-  const pageSize = Math.max(1, Math.min(500, Number(options.pageSize) || 10));
+  const pageSize = Math.max(1, Math.min(1000, Number(options.pageSize) || 10));
   const totalPages = Math.max(1, Math.ceil(filteredCount / pageSize));
   const page = Math.min(totalPages, Math.max(1, Math.floor(Number(options.page) || 1)));
   const startIndex = filteredCount === 0 ? 0 : (page - 1) * pageSize;

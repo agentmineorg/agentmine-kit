@@ -291,7 +291,7 @@ export async function createCrudCollection({
       page = 1,
       pageSize = 6,
     } = {}) {
-      const safePageSize = Math.max(1, Math.min(200, Number(pageSize) || 6));
+      const safePageSize = Math.max(1, Math.min(1000, Number(pageSize) || 6));
       const all = adapter.listAll(ownerId);
       const q = runDataQuery(all, {
         columns,
@@ -351,7 +351,7 @@ export async function createCrudCollection({
 
     bulkCreate(items = [], { ownerId = defaultOwnerId, recordUndo = true } = {}) {
       if (!Array.isArray(items) || items.length === 0) return { created: [], count: 0 };
-      const capped = items.slice(0, 200);
+      const capped = items.slice(0, 1000);
       // Pre-validate all records atomically before mutating storage so a bad row never causes partial dirty writes.
       const prepared = capped.map((raw) => normalizeRecord(raw, columns, { idPrefix, ownerId }));
       for (const rec of prepared) {
@@ -368,7 +368,7 @@ export async function createCrudCollection({
       if (!Array.isArray(ids) || ids.length === 0) return { updated: [], count: 0 };
       const previous = [];
       const updated = [];
-      for (const id of ids.slice(0, 200)) {
+      for (const id of ids.slice(0, 1000)) {
         const existing = adapter.get(ownerId, String(id));
         if (!existing) continue;
         previous.push(existing);
@@ -387,7 +387,7 @@ export async function createCrudCollection({
       if (!Array.isArray(ids) || ids.length === 0) return { deletedIds: [], count: 0 };
       const previous = [];
       const deletedIds = [];
-      for (const id of ids.slice(0, 200)) {
+      for (const id of ids.slice(0, 1000)) {
         const existing = adapter.get(ownerId, String(id));
         if (!existing) continue;
         if (adapter.remove(ownerId, existing.id)) {
@@ -416,7 +416,7 @@ export async function createCrudCollection({
     },
 
     exportData({ ownerId = defaultOwnerId, format = 'json', search = '', filters = {}, sorts = [] } = {}) {
-      const q = runDataQuery(adapter.listAll(ownerId), { columns, search, filters, sorts, page: 1, pageSize: 500 });
+      const q = runDataQuery(adapter.listAll(ownerId), { columns, search, filters, sorts, page: 1, pageSize: 1000 });
       if (String(format).toLowerCase() === 'csv') {
         return { contentType: 'text/csv; charset=utf-8', body: exportToCsv(q.filteredRows, columns) };
       }

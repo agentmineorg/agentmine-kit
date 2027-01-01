@@ -912,9 +912,24 @@
 }
 .ag-map-more { align-self: flex-start; margin-top: 3px; }
 
+.ag-drawer-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ag-drawer-bulk-slot .ag-bulk-bar {
+  margin: 0;
+  padding: 6px 8px;
+}
+
 @media (max-width: 780px) {
-  .ag-root { padding-bottom: 36px; }
-  .ag-view-strip { display: none; }
+  .ag-grid { padding-bottom: 36px; }
+  .ag-grid > .ag-toolbar,
+  .ag-grid > .ag-pills,
+  .ag-grid > .ag-view-strip,
+  .ag-grid > .ag-bulk-slot {
+    display: none;
+  }
   .ag-sql-table th, .ag-sql-table td { padding: 5px 7px; font-size: 11.5px; }
 
   /* Full-width compact 34px 5-tool thumb row docked flush above sub-tab bar (33px) + bottom nav (46px) = 113px total! */
