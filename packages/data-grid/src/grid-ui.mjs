@@ -404,6 +404,61 @@ export function createDataGrid(container, config = {}) {
     } catch {}
   }
 
+  const defaultVisibleColsList = columns.filter((c) => !c.hiddenByDefault).map((c) => c.key);
+  const DEFAULT_VIEW = {
+    id: '__default__',
+    name: 'Default',
+    builtIn: true,
+    search: '',
+    filters: {},
+    sorts: Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : [],
+    groupBy: config.defaultGroupBy || '',
+    pageSize: Number(config.defaultPageSize) || pageSizes[0],
+    visibleCols: defaultVisibleColsList,
+  };
+  const isAtDefaultView = () => {
+    if (state.search) return false;
+    if (Object.values(state.filters || {}).some((v) => isFilterActive(v))) return false;
+    if ((state.groupBy || '') !== (DEFAULT_VIEW.groupBy || '')) return false;
+    if (JSON.stringify(state.sorts || []) !== JSON.stringify(DEFAULT_VIEW.sorts || [])) return false;
+    return true;
+  };
+  const syncB2Padding = () => {
+    try {
+      const rootEl = document.documentElement;
+      if (!rootEl?.style) return;
+      if (!state.drawerOpen || state.drawerMode === 'max') {
+        rootEl.style.setProperty('--ag-b2-pad', '0px');
+      } else if (state.drawerMode === 'min') {
+        rootEl.style.setProperty('--ag-b2-pad', '32px');
+      } else {
+        const vh = Math.max(24, Math.min(76, Number(state.drawerHeightVh) || 44));
+        rootEl.style.setProperty('--ag-b2-pad', `${vh}dvh`);
+      }
+    } catch {}
+  };
+  const applyView = (v) => {
+    if (!v) return;
+    state.activeViewId = v.builtIn ? '' : v.id;
+    state.search = v.search || '';
+    if (typeof searchInput !== 'undefined' && searchInput) searchInput.value = state.search;
+    state.filters = v.filters ? JSON.parse(JSON.stringify(v.filters)) : {};
+    state.sorts = Array.isArray(v.sorts) ? v.sorts.map((s) => ({ ...s })) : [];
+    state.groupBy = v.groupBy || '';
+    state.openGroups.clear();
+    state.openGroupsInit = false;
+    if (Number(v.pageSize) >= 1) state.pageSize = Number(v.pageSize);
+    if (Array.isArray(v.visibleCols) && v.visibleCols.length) {
+      state.visibleCols = new Set(v.visibleCols.filter((k) => colByKey.has(k)));
+    }
+    state.page = 1;
+    state.selectedIds.clear();
+    state.confirmingActionIdx = null;
+    persistState();
+    if (state.serverMode) emitQuery(true);
+    render();
+  };
+
   let lastResult = null;
   let searchDebounce = null;
   let activeModalCleanup = null;
@@ -975,38 +1030,19 @@ export function createDataGrid(container, config = {}) {
         });
         pills.appendChild(pill);
       }
-      for (const v of savedViews) {
-        const isActive = state.activeViewId === v.id;
+      const allViews = [DEFAULT_VIEW, ...savedViews];
+      for (const v of allViews) {
+        const isActive = v.builtIn ? isAtDefaultView() : state.activeViewId === v.id;
         const pill = document.createElement('button');
         pill.type = 'button';
         pill.className = `ag-pill ag-view-pill${isActive ? ' active' : ''}`;
         pill.textContent = v.name;
-        pill.title = `Saved View: ${v.name}`;
+        pill.title = v.builtIn ? 'Restore Default View' : `Saved View: ${v.name}`;
         pill.addEventListener('click', () => {
-          if (isActive) {
-            state.activeViewId = '';
-            state.search = '';
-            state.filters = {};
-            state.sorts = Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : [];
-            state.groupBy = config.defaultGroupBy || '';
-          } else {
-            state.activeViewId = v.id;
-            state.search = v.search || '';
-            state.filters = v.filters ? JSON.parse(JSON.stringify(v.filters)) : {};
-            state.sorts = Array.isArray(v.sorts) ? v.sorts.map((s) => ({ ...s })) : [];
-            state.groupBy = v.groupBy || '';
-            if (Number(v.pageSize) >= 1) state.pageSize = Number(v.pageSize);
-            if (Array.isArray(v.visibleCols) && v.visibleCols.length) {
-              state.visibleCols = new Set(v.visibleCols.filter((k) => colByKey.has(k)));
-            }
-          }
-          state.page = 1;
-          persistState();
-          if (state.serverMode) emitQuery(true);
-          render();
+          applyView(isActive && !v.builtIn ? DEFAULT_VIEW : v);
         });
         pills.appendChild(pill);
-        if (isActive) {
+        if (isActive && !v.builtIn) {
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
           delBtn.className = 'ag-pill ag-view-del';
@@ -1032,6 +1068,7 @@ export function createDataGrid(container, config = {}) {
     root.appendChild(chipsSlot);
 
     // --- Tier 2 Power Drawer (Single-Row Pinned Header + Inline Grip + Minimize/Maximize/Close + Scrollable Body) ---
+    syncB2Padding();
     if (state.drawerOpen) {
       const drawer = document.createElement('div');
       drawer.className = `ag-drawer is-${state.drawerMode || 'split'}`;
@@ -1069,6 +1106,7 @@ export function createDataGrid(container, config = {}) {
         drawer.className = 'ag-drawer is-split';
         drawer.setAttribute('data-drawer-mode', 'split');
         drawer.style.setProperty('--ag-drawer-h', `${nextVh}dvh`);
+        document.documentElement.style.setProperty('--ag-b2-pad', `${nextVh}dvh`);
       };
       const onUp = () => {
         if (!dragging) return;
@@ -1150,6 +1188,15 @@ export function createDataGrid(container, config = {}) {
         false,
         'ag-win-close'
       );
+      if (!isAtDefaultView()) {
+        const hdrDefaultBtn = makeWinBtn(
+          'Restore Default View',
+          '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
+          () => applyView(DEFAULT_VIEW),
+          false
+        );
+        drawerCtrls.appendChild(hdrDefaultBtn);
+      }
       drawerCtrls.append(minBtn, maxBtn, closeBtn);
       drawerHead.append(drawerTitle, handle, drawerCtrls);
       drawer.appendChild(drawerHead);
@@ -1717,24 +1764,9 @@ export function createDataGrid(container, config = {}) {
       const resetBtn = document.createElement('button');
       resetBtn.type = 'button';
       resetBtn.className = 'ag-btn';
-      resetBtn.textContent = '↺ Reset All';
-      resetBtn.addEventListener('click', () => {
-        state.search = '';
-        searchInput.value = '';
-        state.filters = {};
-        state.sorts = Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : [];
-        state.groupBy = '';
-        state.openGroups.clear();
-        state.openGroupsInit = false;
-        state.visibleCols = new Set(columns.filter((c) => !c.hiddenByDefault).map((c) => c.key));
-        state.page = 1;
-        state.activeViewId = '';
-        state.selectedIds.clear();
-        state.confirmingActionIdx = null;
-        persistState();
-        if (state.serverMode) emitQuery(true);
-        render();
-      });
+      resetBtn.textContent = '↺ Default';
+      resetBtn.title = 'Apply built-in Default View';
+      resetBtn.addEventListener('click', () => applyView(DEFAULT_VIEW));
 
       // Save current filters/sort/group as a named SQL View
       if (viewsStorageKey) {
@@ -2237,7 +2269,7 @@ export function createDataGrid(container, config = {}) {
         empty.textContent = state.emptyText;
         bodySlot.appendChild(empty);
       } else {
-        const renderItemRow = (row, idx) => {
+        const renderItemRow = (row, idx, { embedded = false } = {}) => {
           const id = getRowId(row, idx);
           const selectable = canSelectRow(row, idx);
           const isSelected = selectable && state.selectedIds.has(id);
@@ -2248,7 +2280,7 @@ export function createDataGrid(container, config = {}) {
             else state.selectedIds.delete(id);
             renderDynamicSlots();
           };
-          if (renderRow) {
+          if (renderRow && !embedded) {
             return renderRow(row, {
               id,
               isSelected,
@@ -2261,41 +2293,43 @@ export function createDataGrid(container, config = {}) {
           }
           const card = document.createElement('div');
           const tone = resolveTone(row);
-          card.setAttribute('data-tone', tone);
-          card.className = `ag-default-row${isSelected ? ' is-selected' : ''}`;
-
-          const topRow = document.createElement('div');
-          topRow.className = 'ag-default-head';
-          if (hasBulkControls && selectable) {
-            const chk = document.createElement('input');
-            chk.type = 'checkbox';
-            chk.className = 'ag-chk';
-            chk.checked = isSelected;
-            chk.setAttribute('aria-label', 'Select row');
-            chk.addEventListener('change', () => toggleSelect(chk.checked));
-            topRow.appendChild(chk);
-          }
+          if (!embedded) card.setAttribute('data-tone', tone);
+          card.className = embedded ? 'ag-embedded-detail' : `ag-default-row${isSelected ? ' is-selected' : ''}`;
 
           const primaryCol = columns.find((c) => c.type === 'text') || columns[0];
-          const titleEl = document.createElement('div');
-          titleEl.className = 'ag-default-title';
-          titleEl.style.flex = '1';
-          titleEl.textContent = primaryCol ? String(row[primaryCol.key] ?? '') : String(id);
-          topRow.appendChild(titleEl);
-          const badgeTxt = getPrimaryBadge(row);
-          if (String(row.isGem) === 'Yes') {
-            const gp = document.createElement('span');
-            gp.className = 'ag-gem-pill';
-            gp.textContent = 'Gem';
-            topRow.appendChild(gp);
+          if (!embedded) {
+            const topRow = document.createElement('div');
+            topRow.className = 'ag-default-head';
+            if (hasBulkControls && selectable) {
+              const chk = document.createElement('input');
+              chk.type = 'checkbox';
+              chk.className = 'ag-chk';
+              chk.checked = isSelected;
+              chk.setAttribute('aria-label', 'Select row');
+              chk.addEventListener('change', () => toggleSelect(chk.checked));
+              topRow.appendChild(chk);
+            }
+
+            const titleEl = document.createElement('div');
+            titleEl.className = 'ag-default-title';
+            titleEl.style.flex = '1';
+            titleEl.textContent = primaryCol ? String(row[primaryCol.key] ?? '') : String(id);
+            topRow.appendChild(titleEl);
+            const badgeTxt = getPrimaryBadge(row);
+            if (String(row.isGem) === 'Yes') {
+              const gp = document.createElement('span');
+              gp.className = 'ag-gem-pill';
+              gp.textContent = 'Gem';
+              topRow.appendChild(gp);
+            }
+            if (badgeTxt) {
+              const bp = document.createElement('span');
+              bp.className = 'ag-tone-pill';
+              bp.textContent = badgeTxt;
+              topRow.appendChild(bp);
+            }
+            card.appendChild(topRow);
           }
-          if (badgeTxt) {
-            const bp = document.createElement('span');
-            bp.className = 'ag-tone-pill';
-            bp.textContent = badgeTxt;
-            topRow.appendChild(bp);
-          }
-          card.appendChild(topRow);
 
           const showAllDetails = state.expandedDetailsIds.has(id);
           const hiddenColsWithVals = [];
@@ -2689,7 +2723,7 @@ export function createDataGrid(container, config = {}) {
           if (isOpen) {
             const det = document.createElement('div');
             det.className = 'ag-compact-detail';
-            det.appendChild(renderItemRow(row, idx));
+            det.appendChild(renderItemRow(row, idx, { embedded: true }));
             wrap.appendChild(det);
           }
           return wrap;

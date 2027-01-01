@@ -912,6 +912,19 @@
 }
 .ag-map-more { align-self: flex-start; margin-top: 3px; }
 
+.ag-embedded-detail {
+  padding: 6px 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ag-compact-detail {
+  padding: 0 10px 8px 34px;
+  border-top: 1px solid color-mix(in srgb, var(--border, #2f3336) 50%, transparent);
+}
+.ag-rows-list .ag-compact-row:last-child {
+  border-bottom: 0;
+}
 .ag-drawer-top-actions {
   display: flex;
   align-items: center;

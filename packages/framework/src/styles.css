@@ -395,7 +395,7 @@ button.status-pill:hover { filter: brightness(1.06); }
   .top-bar { height: 40px; padding: 0 10px; }
   .top-bar-actions { display: none; }
   .desktop-nav { display: none; }
-  .app-main { padding: 0 0 68px; }
+  .app-main { padding: 0 0 calc(68px + var(--ag-b2-pad, 0px)); }
   .tab-panel > .card,
   .sub-panel > .card {
     border-radius: 0;
@@ -409,6 +409,10 @@ button.status-pill:hover { filter: brightness(1.06); }
   .tab-panel > .card:first-of-type,
   .sub-panel > .card:first-of-type {
     border-top: 0;
+  }
+  .tab-panel > .card:last-of-type,
+  .sub-panel > .card:last-of-type {
+    border-bottom: 0;
   }
   .sub-panel > .card .section-head > div > p.muted,
   .tab-panel > .card .section-head > div > p.muted {
