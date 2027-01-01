@@ -391,13 +391,11 @@ body.ui-chrome-hidden .ui-bottom-nav {
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(var(--ui-bottom-nav-h, 58px) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--ui-bottom-nav-h, 46px) + env(safe-area-inset-bottom, 0px));
     z-index: 44;
     margin: 0;
-    padding: 5px 10px;
-    background: var(--chrome-bg);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    padding: 3px 8px;
+    background: var(--surface);
     border-top: 1px solid var(--border);
     transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
     will-change: transform;
@@ -405,14 +403,16 @@ body.ui-chrome-hidden .ui-bottom-nav {
   .ui-subtab-list {
     flex-wrap: nowrap;
     justify-content: stretch;
+    gap: 5px;
   }
   .ui-subtab {
     flex: 1 1 0;
-    min-height: 30px;
-    padding: 0 8px;
+    min-height: 26px;
+    padding: 0 6px;
+    font-size: 11px;
   }
   body.ui-chrome-hidden .ui-subtab-bar {
-    transform: translateY(240%);
+    transform: translateY(280%);
     opacity: 0;
     pointer-events: none;
   }

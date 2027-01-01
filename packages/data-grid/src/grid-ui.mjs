@@ -236,7 +236,14 @@ export function createDataGrid(container, config = {}) {
   }
   const firstGroupCol = columns.find((c) => c.groupable) || columns.find((c) => c.type === 'enum') || columns[0];
   let urlView = '';
-  try { urlView = new URLSearchParams(window.location.search).get('view') || ''; } catch {}
+  let urlQuery = '';
+  let urlGroup = '';
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    urlView = sp.get('view') || '';
+    urlQuery = sp.get('q') || '';
+    urlGroup = sp.get('group') || '';
+  } catch {}
   let savedViews = [];
   if (viewsStorageKey) {
     try {
@@ -287,14 +294,16 @@ export function createDataGrid(container, config = {}) {
 
   const state = {
     rows: Array.isArray(config.rows) ? config.rows : [],
-    search: typeof savedState?.search === 'string' ? savedState.search : '',
+    search: urlQuery || (typeof savedState?.search === 'string' ? savedState.search : ''),
     filters: savedState?.filters && typeof savedState.filters === 'object' ? { ...savedState.filters } : {},
     sorts: Array.isArray(savedState?.sorts)
       ? savedState.sorts.map((s) => ({ ...s }))
       : (Array.isArray(config.defaultSorts) ? config.defaultSorts.map((s) => ({ ...s })) : []),
-    groupBy: (urlView === 'map' && firstGroupCol)
-      ? firstGroupCol.key
-      : (typeof savedState?.groupBy === 'string' ? savedState.groupBy : (config.defaultGroupBy || '')),
+    groupBy: urlGroup
+      ? urlGroup
+      : (urlView === 'map' && firstGroupCol)
+        ? firstGroupCol.key
+        : (typeof savedState?.groupBy === 'string' ? savedState.groupBy : (config.defaultGroupBy || '')),
     viewMode: (() => {
       try {
         const qv = new URLSearchParams(window.location.search).get('view');
@@ -313,6 +322,7 @@ export function createDataGrid(container, config = {}) {
     pageSize: Number(savedState?.pageSize) || Number(config.defaultPageSize) || pageSizes[0],
     activeViewId: typeof savedState?.activeViewId === 'string' ? savedState.activeViewId : '',
     drawerOpen: false,
+    drawerHeightVh: Number(savedState?.drawerHeightVh) || 44,
     viewMenuOpen: false,
     quickSearchOpen: false,
     expandedDetailsIds: new Set(),
@@ -343,11 +353,22 @@ export function createDataGrid(container, config = {}) {
           sorts: state.sorts,
           groupBy: state.groupBy,
           viewMode: state.viewMode,
+          drawerHeightVh: state.drawerHeightVh,
           visibleCols: [...state.visibleCols],
           pageSize: state.pageSize,
           activeViewId: state.activeViewId,
         })
       );
+      if (config.syncUrl !== false && window.history?.replaceState && container?.offsetParent !== null) {
+        const sp = new URLSearchParams(window.location.search);
+        if (state.viewMode) sp.set('view', state.viewMode);
+        if (state.search) sp.set('q', state.search); else sp.delete('q');
+        if (state.groupBy) sp.set('group', state.groupBy); else sp.delete('group');
+        const nextUrl = `${window.location.pathname}?${sp.toString()}${window.location.hash || ''}`;
+        if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash || ''}`) {
+          window.history.replaceState(null, '', nextUrl);
+        }
+      }
     } catch {}
   }
 
@@ -826,7 +847,8 @@ export function createDataGrid(container, config = {}) {
     const tSearchBtn = document.createElement('button');
     tSearchBtn.type = 'button';
     tSearchBtn.className = `ag-dock-btn${state.quickSearchOpen || state.search ? ' active' : ''}`;
-    tSearchBtn.textContent = 'Search';
+    tSearchBtn.textContent = state.search ? 'Search •' : 'Search';
+    tSearchBtn.setAttribute('aria-label', 'Search items');
     tSearchBtn.addEventListener('click', () => {
       state.quickSearchOpen = !state.quickSearchOpen;
       state.viewMenuOpen = false;
@@ -838,6 +860,7 @@ export function createDataGrid(container, config = {}) {
     tFilterBtn.type = 'button';
     tFilterBtn.className = `ag-dock-btn${state.drawerOpen || powerCount > 0 ? ' active' : ''}`;
     tFilterBtn.textContent = powerCount > 0 ? `Filter (${powerCount})` : 'Filter';
+    tFilterBtn.setAttribute('aria-label', 'Open filter split pane');
     tFilterBtn.addEventListener('click', () => {
       state.drawerOpen = !state.drawerOpen;
       state.viewMenuOpen = false;
@@ -845,10 +868,49 @@ export function createDataGrid(container, config = {}) {
       render();
     });
 
+    const tGroupBtn = document.createElement('button');
+    tGroupBtn.type = 'button';
+    const anyGroupsOpen = state.openGroups.size > 0 || !state.openGroupsInit;
+    tGroupBtn.className = `ag-dock-btn${state.groupBy ? ' active' : ''}`;
+    tGroupBtn.textContent = state.groupBy ? (anyGroupsOpen ? 'Fold' : 'Unfold') : 'Group';
+    tGroupBtn.title = state.groupBy ? 'Collapse or expand all groups' : 'Toggle grouping';
+    tGroupBtn.addEventListener('click', () => {
+      if (!state.groupBy && firstGroupCol) {
+        state.groupBy = firstGroupCol.key;
+        state.openGroupsInit = false;
+        render();
+        return;
+      }
+      if (state.openGroups.size > 0) {
+        state.openGroups.clear();
+      } else if (lastResult?.groups) {
+        lastResult.groups.forEach((g) => state.openGroups.add(String(g.groupValue)));
+      }
+      renderDynamicSlots();
+    });
+
+    const tSortBtn = document.createElement('button');
+    tSortBtn.type = 'button';
+    const firstSort = state.sorts[0];
+    tSortBtn.className = `ag-dock-btn${!isDefaultSortOnly() ? ' active' : ''}`;
+    tSortBtn.textContent = firstSort ? `Sort ${firstSort.dir === 'desc' ? '↓' : '↑'}` : 'Sort';
+    tSortBtn.title = 'Flip primary sort order';
+    tSortBtn.addEventListener('click', () => {
+      if (state.sorts.length > 0) {
+        state.sorts[0].dir = state.sorts[0].dir === 'desc' ? 'asc' : 'desc';
+      } else {
+        const sc = columns.find((c) => c.sortable !== false);
+        if (sc) state.sorts.push({ key: sc.key, dir: 'desc' });
+      }
+      if (state.serverMode) emitQuery(true);
+      render();
+    });
+
     const tViewBtn = document.createElement('button');
     tViewBtn.type = 'button';
     tViewBtn.className = `ag-dock-btn${state.viewMenuOpen ? ' active' : ''}`;
     tViewBtn.textContent = `${activeViewMeta.label} ▾`;
+    tViewBtn.setAttribute('aria-label', 'Switch view mode');
     tViewBtn.addEventListener('click', () => {
       state.viewMenuOpen = !state.viewMenuOpen;
       state.quickSearchOpen = false;
@@ -856,7 +918,7 @@ export function createDataGrid(container, config = {}) {
       render();
     });
 
-    dockRow.append(tSearchBtn, tFilterBtn, tViewBtn);
+    dockRow.append(tSearchBtn, tFilterBtn, tGroupBtn, tSortBtn, tViewBtn);
     thumbDock.appendChild(dockRow);
     root.appendChild(thumbDock);
 
@@ -941,24 +1003,75 @@ export function createDataGrid(container, config = {}) {
     chipsSlot.className = 'ag-chips-slot';
     root.appendChild(chipsSlot);
 
-    // --- Tier 2 Power Drawer (Bottom Sheet on mobile) ---
+    // --- Tier 2 Power Drawer (Resizable Split-Screen Pane on mobile — NO dark overlay!) ---
     if (state.drawerOpen) {
-      const sheetBackdrop = document.createElement('div');
-      sheetBackdrop.className = 'ag-drawer-backdrop';
-      sheetBackdrop.addEventListener('click', () => {
-        state.drawerOpen = false;
-        render();
-      });
-      root.appendChild(sheetBackdrop);
-
       const drawer = document.createElement('div');
       drawer.className = 'ag-drawer';
+      const clampedVh = Math.max(24, Math.min(68, Number(state.drawerHeightVh) || 44));
+      drawer.style.setProperty('--ag-drawer-h', `${clampedVh}dvh`);
+
+      const handle = document.createElement('div');
+      handle.className = 'ag-resize-handle';
+      handle.title = 'Drag to resize filter pane';
+      handle.setAttribute('role', 'separator');
+      handle.setAttribute('aria-orientation', 'horizontal');
+      const grip = document.createElement('span');
+      grip.className = 'ag-resize-grip';
+      handle.appendChild(grip);
+
+      let dragging = false;
+      let startY = 0;
+      let startVh = clampedVh;
+      const onMove = (e) => {
+        if (!dragging) return;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        const deltaVh = ((startY - clientY) / (window.innerHeight || 844)) * 100;
+        const nextVh = Math.max(24, Math.min(68, Math.round(startVh + deltaVh)));
+        state.drawerHeightVh = nextVh;
+        drawer.style.setProperty('--ag-drawer-h', `${nextVh}dvh`);
+      };
+      const onUp = () => {
+        if (!dragging) return;
+        dragging = false;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('touchmove', onMove);
+        window.removeEventListener('touchend', onUp);
+        persistState();
+      };
+      const startDrag = (e) => {
+        dragging = true;
+        startY = e.touches ? e.touches[0].clientY : e.clientY;
+        startVh = state.drawerHeightVh || clampedVh;
+        window.addEventListener('pointermove', onMove, { passive: true });
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('touchmove', onMove, { passive: true });
+        window.addEventListener('touchend', onUp);
+      };
+      handle.addEventListener('pointerdown', startDrag);
+      handle.addEventListener('touchstart', startDrag, { passive: true });
+      drawer.appendChild(handle);
 
       const drawerHead = document.createElement('div');
       drawerHead.className = 'ag-drawer-head';
       const drawerTitle = document.createElement('span');
       drawerTitle.className = 'ag-drawer-head-title';
-      drawerTitle.textContent = 'Filter, Sort & Columns';
+      drawerTitle.textContent = 'Filters & Controls';
+      const drawerCtrls = document.createElement('div');
+      drawerCtrls.className = 'ag-inline';
+      for (const [lbl, vh] of [['S', 30], ['M', 46], ['L', 64]]) {
+        const sb = document.createElement('button');
+        sb.type = 'button';
+        sb.className = `ag-btn ag-btn-sm${Math.abs(clampedVh - vh) < 7 ? ' active' : ''}`;
+        sb.textContent = lbl;
+        sb.title = `Resize pane to ${vh}%`;
+        sb.addEventListener('click', () => {
+          state.drawerHeightVh = vh;
+          drawer.style.setProperty('--ag-drawer-h', `${vh}dvh`);
+          persistState();
+        });
+        drawerCtrls.appendChild(sb);
+      }
       const drawerDoneBtn = document.createElement('button');
       drawerDoneBtn.type = 'button';
       drawerDoneBtn.className = 'ag-btn ag-btn-primary ag-btn-sm';
@@ -967,8 +1080,44 @@ export function createDataGrid(container, config = {}) {
         state.drawerOpen = false;
         render();
       });
-      drawerHead.append(drawerTitle, drawerDoneBtn);
+      drawerCtrls.appendChild(drawerDoneBtn);
+      drawerHead.append(drawerTitle, drawerCtrls);
       drawer.appendChild(drawerHead);
+
+      // Quick Filters as Row #1 inside Filter pane (2 taps from anywhere!)
+      if (quickFilters.length > 0) {
+        const qfSec = document.createElement('div');
+        qfSec.className = 'ag-drawer-section';
+        const qfLbl = document.createElement('div');
+        qfLbl.className = 'ag-drawer-title';
+        qfLbl.textContent = 'Quick Filters';
+        const qfPills = document.createElement('div');
+        qfPills.className = 'ag-pills';
+        for (const qf of quickFilters) {
+          const qfMap = qf.filters && typeof qf.filters === 'object' ? qf.filters : { [qf.key]: qf.value };
+          const isActive = Object.entries(qfMap).every(([k, v]) => JSON.stringify(state.filters[k] ?? '') === JSON.stringify(v));
+          const qp = document.createElement('button');
+          qp.type = 'button';
+          qp.className = `ag-pill${isActive ? ' active' : ''}`;
+          qp.textContent = qf.label;
+          qp.addEventListener('click', () => {
+            if (isActive && Object.values(qfMap).some((v) => v !== '')) {
+              for (const k of Object.keys(qfMap)) delete state.filters[k];
+            } else {
+              for (const [k, v] of Object.entries(qfMap)) {
+                if (v === '' || v == null) delete state.filters[k];
+                else state.filters[k] = v;
+              }
+            }
+            state.page = 1;
+            if (state.serverMode) emitQuery(true);
+            render();
+          });
+          qfPills.appendChild(qp);
+        }
+        qfSec.append(qfLbl, qfPills);
+        drawer.appendChild(qfSec);
+      }
 
       // 1. Typed Column Filters (WHERE)
       const filterable = columns.filter((c) => c.filterable !== false);
@@ -2009,12 +2158,56 @@ export function createDataGrid(container, config = {}) {
 
           const showAllDetails = state.expandedDetailsIds.has(id);
           const hiddenColsWithVals = [];
+          const primaryTitleText = primaryCol ? String(row[primaryCol.key] ?? '').trim().toLowerCase() : '';
+
+          // Compact 1-line inline strip for Runtime · Visibility · GitHub link (keeps cards super short!)
+          const inlineMetaKeys = new Set(['runtime', 'visibility', 'repoUrl']);
+          const inlineBits = [];
+          if (state.visibleCols.has('runtime') && row.runtime) inlineBits.push({ type: 'text', text: String(row.runtime) });
+          if (state.visibleCols.has('visibility') && row.visibility) inlineBits.push({ type: 'text', text: String(row.visibility) });
+          if (state.visibleCols.has('repoUrl') && row.repoUrl && isSafeHttpUrl(row.repoUrl)) {
+            inlineBits.push({
+              type: 'url',
+              href: String(row.repoUrl),
+              text: String(row.repoUrl).replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '') || 'GitHub',
+            });
+          }
+          if (inlineBits.length > 0 && !showAllDetails) {
+            const metaLine = document.createElement('div');
+            metaLine.className = 'ag-meta-strip';
+            inlineBits.forEach((b, bIdx) => {
+              if (bIdx > 0) {
+                const sep = document.createElement('span');
+                sep.className = 'ag-meta-sep';
+                sep.textContent = '/';
+                metaLine.appendChild(sep);
+              }
+              if (b.type === 'url') {
+                const a = document.createElement('a');
+                a.className = 'ag-kv-link ag-kv-ext-link';
+                a.href = b.href;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.textContent = b.text;
+                metaLine.appendChild(a);
+              } else {
+                const sp = document.createElement('span');
+                sp.textContent = b.text;
+                metaLine.appendChild(sp);
+              }
+            });
+            card.appendChild(metaLine);
+          }
+
           const kvGrid = document.createElement('dl');
           kvGrid.className = 'ag-kv-grid';
           for (const col of columns) {
             if (col === primaryCol || col.hideInMeta) continue;
             const rawVal = row[col.key];
             if (rawVal === null || rawVal === undefined || String(rawVal).trim() === '') continue;
+            // Skip redundant Summary === Title
+            if (col.key === 'summary' && String(rawVal).trim().toLowerCase() === primaryTitleText) continue;
+            if (!showAllDetails && inlineBits.length > 0 && inlineMetaKeys.has(col.key)) continue;
             if (!state.visibleCols.has(col.key)) {
               hiddenColsWithVals.push(col);
               if (!showAllDetails) continue;
@@ -2064,6 +2257,9 @@ export function createDataGrid(container, config = {}) {
             kvGrid.appendChild(item);
           }
           if (kvGrid.childNodes.length > 0) card.appendChild(kvGrid);
+
+          const footBar = document.createElement('div');
+          footBar.className = 'ag-card-foot-inline';
           if (hiddenColsWithVals.length > 0) {
             const detToggle = document.createElement('button');
             detToggle.type = 'button';
@@ -2076,8 +2272,25 @@ export function createDataGrid(container, config = {}) {
               else state.expandedDetailsIds.add(id);
               renderDynamicSlots();
             });
-            card.appendChild(detToggle);
+            footBar.appendChild(detToggle);
           }
+          if (crud?.onUpdate && colByKey.has('isGem')) {
+            const gemBtn = document.createElement('button');
+            gemBtn.type = 'button';
+            const isG = String(row.isGem) === 'Yes';
+            gemBtn.className = `ag-gem-toggle${isG ? ' active' : ''}`;
+            gemBtn.textContent = isG ? 'Gem: On' : 'Mark Gem';
+            gemBtn.addEventListener('click', async () => {
+              gemBtn.disabled = true;
+              try {
+                await crud.onUpdate(row, { isGem: isG ? 'No' : 'Yes' });
+              } finally {
+                gemBtn.disabled = false;
+              }
+            });
+            footBar.appendChild(gemBtn);
+          }
+          if (footBar.childNodes.length > 0) card.appendChild(footBar);
 
           // Fixed-slot 2-zone CRUD actions (Safe Edit left-aligned, Danger Delete pinned right)
           if (crud && (crud.onUpdate || crud.onDelete)) {
@@ -2202,6 +2415,11 @@ export function createDataGrid(container, config = {}) {
           rowsToShow.forEach((row, idx) => {
             const tr = document.createElement('tr');
             const id = getRowId(row, idx);
+            tr.style.cursor = 'pointer';
+            tr.addEventListener('click', (e) => {
+              if (e.target.closest('button,a,input')) return;
+              openRowDetailSheet(row);
+            });
             if (rowActionsFn) tr.dataset.rowId = String(id);
             if (hasBulkControls) {
               const tdSel = document.createElement('td');
@@ -2396,6 +2614,179 @@ export function createDataGrid(container, config = {}) {
           return box;
         };
 
+        const openRowDetailSheet = (row) => {
+          const backdrop = document.createElement('div');
+          backdrop.className = 'ag-modal-backdrop';
+          backdrop.setAttribute('role', 'dialog');
+          backdrop.setAttribute('aria-modal', 'true');
+          const modal = document.createElement('div');
+          modal.className = 'ag-modal';
+          const primaryCol = columns.find((c) => c.type === 'text') || columns[0];
+          const head = document.createElement('div');
+          head.className = 'ag-modal-head';
+          const h3 = document.createElement('h3');
+          h3.textContent = primaryCol ? String(row[primaryCol.key] ?? 'Details') : 'Details';
+          const closeB = document.createElement('button');
+          closeB.type = 'button';
+          closeB.className = 'ag-btn ag-btn-sm';
+          closeB.textContent = 'Close';
+          const doClose = () => backdrop.remove();
+          closeB.addEventListener('click', doClose);
+          head.append(h3, closeB);
+
+          const kv = document.createElement('dl');
+          kv.className = 'ag-kv-grid';
+          for (const c of columns) {
+            if (c === primaryCol) continue;
+            const val = row[c.key];
+            if (val == null || String(val).trim() === '') continue;
+            const item = document.createElement('div');
+            item.className = `ag-kv-item${c.wide || c.type === 'longtext' ? ' ag-kv-wide' : ''}`;
+            const dt = document.createElement('dt');
+            dt.className = 'ag-kv-label';
+            dt.textContent = c.label || c.key;
+            const dd = document.createElement('dd');
+            dd.className = 'ag-kv-value';
+            const txt = Array.isArray(val) ? val.join(', ') : String(val);
+            if (c.type === 'url' && isSafeHttpUrl(txt)) {
+              const a = document.createElement('a');
+              a.className = 'ag-kv-link ag-kv-ext-link';
+              a.href = txt;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              a.textContent = txt.replace(/^https?:\/\/(www\.)?/, '');
+              dd.appendChild(a);
+            } else {
+              dd.textContent = txt;
+            }
+            item.append(dt, dd);
+            kv.appendChild(item);
+          }
+
+          const foot = document.createElement('div');
+          foot.className = 'ag-modal-foot';
+          if (crud?.onUpdate) {
+            const eb = document.createElement('button');
+            eb.type = 'button';
+            eb.className = 'ag-btn ag-btn-primary';
+            eb.textContent = 'Edit';
+            eb.addEventListener('click', () => { doClose(); openCrudModal(row); });
+            foot.appendChild(eb);
+          }
+          const cb = document.createElement('button');
+          cb.type = 'button';
+          cb.className = 'ag-btn';
+          cb.textContent = 'Done';
+          cb.addEventListener('click', doClose);
+          foot.appendChild(cb);
+
+          modal.append(head, kv, foot);
+          backdrop.appendChild(modal);
+          backdrop.addEventListener('click', (e) => { if (e.target === backdrop) doClose(); });
+          document.body.appendChild(backdrop);
+        };
+
+        const renderMapTree = (groups) => {
+          const tree = document.createElement('div');
+          tree.className = 'ag-map-tree';
+          const rootNode = document.createElement('div');
+          rootNode.className = 'ag-map-root';
+          const rootTitle = document.createElement('strong');
+          rootTitle.textContent = state.exportPrefix ? `${r.filteredCount} Items` : `Root (${r.filteredCount})`;
+          const rootMeta = document.createElement('span');
+          rootMeta.className = 'ag-map-meta';
+          const gCol = colByKey.get(state.groupBy);
+          rootMeta.textContent = gCol ? `by ${gCol.label || gCol.key} (${groups.length})` : `${groups.length} branches`;
+          rootNode.append(rootTitle, rootMeta);
+          tree.appendChild(rootNode);
+
+          const branchList = document.createElement('div');
+          branchList.className = 'ag-map-branches';
+          const primaryCol = columns.find((c) => c.type === 'text') || columns[0];
+          groups.forEach((grp) => {
+            const gKey = String(grp.groupValue);
+            const isOpen = state.openGroups.has(gKey);
+            const bWrap = document.createElement('div');
+            bWrap.className = `ag-map-branch${isOpen ? ' is-open' : ''}`;
+            bWrap.setAttribute('data-group-anchor', gKey);
+
+            const bBtn = document.createElement('button');
+            bBtn.type = 'button';
+            bBtn.className = 'ag-map-branch-btn';
+            bBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            const bName = document.createElement('span');
+            bName.className = 'ag-map-branch-name';
+            bName.textContent = gKey;
+            const bCount = document.createElement('span');
+            bCount.className = 'ag-map-branch-count';
+            bCount.textContent = String(grp.count);
+            bBtn.append(bName, bCount);
+            bBtn.addEventListener('click', () => {
+              if (state.openGroups.has(gKey)) state.openGroups.delete(gKey);
+              else state.openGroups.add(gKey);
+              renderDynamicSlots();
+            });
+            bWrap.appendChild(bBtn);
+
+            if (isOpen) {
+              const leafList = document.createElement('div');
+              leafList.className = 'ag-map-leaves';
+              const maxLeaves = Math.max(8, state.pageSize);
+              const slice = grp.rows.slice(0, maxLeaves);
+              slice.forEach((row, idx) => {
+                const leaf = document.createElement('button');
+                leaf.type = 'button';
+                leaf.className = 'ag-map-leaf';
+                leaf.setAttribute('data-tone', resolveTone(row));
+                const dot = document.createElement('span');
+                dot.className = 'ag-tone-dot';
+                const lt = document.createElement('span');
+                lt.className = 'ag-map-leaf-title';
+                lt.textContent = primaryCol ? String(row[primaryCol.key] ?? '') : String(getRowId(row, idx));
+                const tag = document.createElement('span');
+                tag.className = 'ag-map-leaf-tag';
+                tag.textContent = row.runtime || getPrimaryBadge(row) || '';
+                leaf.append(dot, lt);
+                if (tag.textContent) leaf.appendChild(tag);
+                leaf.addEventListener('click', () => openRowDetailSheet(row));
+                leafList.appendChild(leaf);
+              });
+              if (grp.rows.length > slice.length) {
+                const more = document.createElement('button');
+                more.type = 'button';
+                more.className = 'ag-btn ag-btn-sm ag-map-more';
+                more.textContent = `Show all ${grp.rows.length}`;
+                more.addEventListener('click', () => {
+                  more.remove();
+                  grp.rows.slice(slice.length).forEach((row, idx) => {
+                    const leaf = document.createElement('button');
+                    leaf.type = 'button';
+                    leaf.className = 'ag-map-leaf';
+                    leaf.setAttribute('data-tone', resolveTone(row));
+                    const dot = document.createElement('span');
+                    dot.className = 'ag-tone-dot';
+                    const lt = document.createElement('span');
+                    lt.className = 'ag-map-leaf-title';
+                    lt.textContent = primaryCol ? String(row[primaryCol.key] ?? '') : String(getRowId(row, idx));
+                    const tag = document.createElement('span');
+                    tag.className = 'ag-map-leaf-tag';
+                    tag.textContent = row.runtime || getPrimaryBadge(row) || '';
+                    leaf.append(dot, lt);
+                    if (tag.textContent) leaf.appendChild(tag);
+                    leaf.addEventListener('click', () => openRowDetailSheet(row));
+                    leafList.appendChild(leaf);
+                  });
+                });
+                leafList.appendChild(more);
+              }
+              bWrap.appendChild(leafList);
+            }
+            branchList.appendChild(bWrap);
+          });
+          tree.appendChild(branchList);
+          return tree;
+        };
+
         const renderByMode = (rowsToShow) => {
           if (state.viewMode === 'table') return renderSqlTable(rowsToShow);
           if (state.viewMode === 'rows') return renderRowsList(rowsToShow);
@@ -2411,12 +2802,33 @@ export function createDataGrid(container, config = {}) {
             r.groups.slice(0, 3).forEach((g) => state.openGroups.add(String(g.groupValue)));
             state.openGroupsInit = true;
           }
+          tGroupBtn.textContent = state.openGroups.size > 0 ? 'Fold' : 'Unfold';
           const grpBar = document.createElement('div');
           grpBar.className = 'ag-group-bar';
           const grpColMeta = colByKey.get(state.groupBy);
-          const grpLbl = document.createElement('span');
-          grpLbl.className = 'ag-group-bar-lbl';
-          grpLbl.textContent = `Grouped by ${grpColMeta?.label || state.groupBy} (${r.groups.length})`;
+          const jumpSel = document.createElement('select');
+          jumpSel.className = 'ag-group-jump';
+          jumpSel.setAttribute('aria-label', 'Jump to group');
+          const defOpt = document.createElement('option');
+          defOpt.value = '';
+          defOpt.textContent = `${grpColMeta?.label || state.groupBy} (${r.groups.length})`;
+          jumpSel.appendChild(defOpt);
+          r.groups.forEach((g) => {
+            const o = document.createElement('option');
+            o.value = String(g.groupValue);
+            o.textContent = `${g.groupValue} (${g.count})`;
+            jumpSel.appendChild(o);
+          });
+          jumpSel.addEventListener('change', () => {
+            const targetKey = jumpSel.value;
+            jumpSel.value = '';
+            if (!targetKey) return;
+            state.openGroups.add(targetKey);
+            renderDynamicSlots();
+            const targetEl = bodySlot.querySelector(`[data-group-anchor="${CSS.escape(targetKey)}"]`);
+            targetEl?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+          });
+
           const grpBtns = document.createElement('div');
           grpBtns.className = 'ag-inline';
           const expBtn = document.createElement('button');
@@ -2436,45 +2848,55 @@ export function createDataGrid(container, config = {}) {
             renderDynamicSlots();
           });
           grpBtns.append(expBtn, colBtn);
-          grpBar.append(grpLbl, grpBtns);
+          grpBar.append(jumpSel, grpBtns);
           bodySlot.appendChild(grpBar);
 
-          const maxRowsPerGroup = Math.max(4, state.pageSize);
-          r.groups.forEach((grp) => {
-            const gKey = String(grp.groupValue);
-            const det = document.createElement('details');
-            det.className = 'ag-group';
-            det.open = state.openGroups.has(gKey);
-            det.addEventListener('toggle', () => {
-              if (det.open) state.openGroups.add(gKey);
-              else state.openGroups.delete(gKey);
-            });
-            const slice = grp.rows.slice(0, maxRowsPerGroup);
-            const sum = document.createElement('summary');
-            sum.className = 'ag-group-head';
-            const aggEntries = Object.values(grp.aggregates || {});
-            const firstAgg = aggEntries[0];
-            const aggSuffix = firstAgg ? ` — Total ${firstAgg.label}: ${Math.round(firstAgg.sum).toLocaleString()}` : '';
-            const countTxt = grp.rows.length > slice.length
-              ? `showing ${slice.length} of ${grp.count}`
-              : `${grp.count}`;
-            sum.textContent = `${grp.groupValue} (${countTxt})${aggSuffix}`;
-            det.appendChild(sum);
-            det.appendChild(renderByMode(slice));
-            if (grp.rows.length > slice.length) {
-              const moreBtn = document.createElement('button');
-              moreBtn.type = 'button';
-              moreBtn.className = 'ag-btn';
-              moreBtn.style.marginTop = '6px';
-              moreBtn.textContent = `Show all ${grp.rows.length} in ${grp.groupValue}`;
-              moreBtn.addEventListener('click', () => {
-                moreBtn.remove();
-                det.appendChild(renderByMode(grp.rows.slice(slice.length)));
+          if (state.viewMode === 'map') {
+            bodySlot.appendChild(renderMapTree(r.groups));
+          } else {
+            const maxRowsPerGroup = Math.max(4, state.pageSize);
+            r.groups.forEach((grp) => {
+              const gKey = String(grp.groupValue);
+              const det = document.createElement('details');
+              det.className = 'ag-group';
+              det.setAttribute('data-group-anchor', gKey);
+              det.open = state.openGroups.has(gKey);
+              det.addEventListener('toggle', () => {
+                if (det.open) state.openGroups.add(gKey);
+                else state.openGroups.delete(gKey);
               });
-              det.appendChild(moreBtn);
-            }
-            bodySlot.appendChild(det);
-          });
+              const slice = grp.rows.slice(0, maxRowsPerGroup);
+              const sum = document.createElement('summary');
+              sum.className = 'ag-group-head';
+              const aggEntries = Object.values(grp.aggregates || {});
+              const firstAgg = aggEntries[0];
+              const aggSuffix = firstAgg ? ` — Total ${firstAgg.label}: ${Math.round(firstAgg.sum).toLocaleString()}` : '';
+              const countTxt = grp.rows.length > slice.length
+                ? `showing ${slice.length} of ${grp.count}`
+                : `${grp.count}`;
+              sum.textContent = `${grp.groupValue} (${countTxt})${aggSuffix}`;
+              det.appendChild(sum);
+              det.appendChild(renderByMode(slice));
+              if (grp.rows.length > slice.length) {
+                const moreBtn = document.createElement('button');
+                moreBtn.type = 'button';
+                moreBtn.className = 'ag-btn';
+                moreBtn.style.marginTop = '6px';
+                moreBtn.textContent = `Show all ${grp.rows.length} in ${grp.groupValue}`;
+                moreBtn.addEventListener('click', () => {
+                  moreBtn.remove();
+                  det.appendChild(renderByMode(grp.rows.slice(slice.length)));
+                });
+                det.appendChild(moreBtn);
+              }
+              bodySlot.appendChild(det);
+            });
+          }
+        } else if (state.viewMode === 'map' && firstGroupCol) {
+          // If Map selected while grouping is off, auto-build a live tree on firstGroupCol
+          const tmp = runDataQuery(r.filteredRows, { columns, groupBy: firstGroupCol.key, pageSize: r.filteredRows.length || 50 });
+          if (tmp.groups) bodySlot.appendChild(renderMapTree(tmp.groups));
+          else bodySlot.appendChild(renderByMode(r.pageRows));
         } else {
           bodySlot.appendChild(renderByMode(r.pageRows));
         }
