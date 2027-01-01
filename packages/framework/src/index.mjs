@@ -1020,6 +1020,7 @@ export async function defineAgentMineApp(spec = {}) {
 
       // Resolve authenticated principal (with optional safe public read-only showcase mode for open-core docs & playground)
       const resolved = await resolveUnifiedPrincipal();
+      const customPublicRoutes = Array.isArray(spec.publicRoutes) ? spec.publicRoutes : [];
       const isPublicReadOnlyRoute =
         authConfig.publicReadOnly &&
         ((method === 'GET' &&
@@ -1030,7 +1031,8 @@ export async function defineAgentMineApp(spec = {}) {
             pathname === '/api/audit' ||
             pathname === '/api/autonomy/proposals' ||
             pathname === '/api/intelligence/overview' ||
-            pathname.startsWith('/api/collections/'))) ||
+            pathname.startsWith('/api/collections/') ||
+            customPublicRoutes.includes(pathname))) ||
           (method === 'POST' &&
             (pathname === '/api/playground/run' ||
               pathname === '/api/intelligence/extract')));
