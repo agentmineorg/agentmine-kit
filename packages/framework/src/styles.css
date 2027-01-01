@@ -394,16 +394,20 @@ button.status-pill:hover { filter: brightness(1.06); }
   .top-bar { height: 40px; padding: 0 10px; }
   .top-bar-actions { display: none; }
   .desktop-nav { display: none; }
-  .app-main { padding: 4px 4px 124px; }
+  .app-main { padding: 0 0 124px; }
   .tab-panel > .card,
   .sub-panel > .card {
     border-radius: 0;
     border-left: 0;
     border-right: 0;
-    padding: 8px 8px;
+    padding: 8px 10px;
     box-shadow: none;
     background: var(--bg);
     gap: 6px;
+  }
+  .tab-panel > .card:first-of-type,
+  .sub-panel > .card:first-of-type {
+    border-top: 0;
   }
   .sub-panel > .card .section-head > div > p.muted,
   .tab-panel > .card .section-head > div > p.muted {
