@@ -322,7 +322,9 @@ export function createDataGrid(container, config = {}) {
     pageSize: Number(savedState?.pageSize) || Number(config.defaultPageSize) || pageSizes[0],
     activeViewId: typeof savedState?.activeViewId === 'string' ? savedState.activeViewId : '',
     drawerOpen: false,
+    drawerMode: savedState?.drawerMode === 'min' || savedState?.drawerMode === 'max' ? savedState.drawerMode : 'split',
     drawerHeightVh: Number(savedState?.drawerHeightVh) || 44,
+    drawerScrollTop: 0,
     viewMenuOpen: false,
     quickSearchOpen: false,
     expandedDetailsIds: new Set(),
@@ -353,6 +355,7 @@ export function createDataGrid(container, config = {}) {
           sorts: state.sorts,
           groupBy: state.groupBy,
           viewMode: state.viewMode,
+          drawerMode: state.drawerMode,
           drawerHeightVh: state.drawerHeightVh,
           visibleCols: [...state.visibleCols],
           pageSize: state.pageSize,
@@ -1003,16 +1006,25 @@ export function createDataGrid(container, config = {}) {
     chipsSlot.className = 'ag-chips-slot';
     root.appendChild(chipsSlot);
 
-    // --- Tier 2 Power Drawer (Resizable Split-Screen Pane on mobile — NO dark overlay!) ---
+    // --- Tier 2 Power Drawer (Single-Row Pinned Header + Inline Grip + Minimize/Maximize/Close + Scrollable Body) ---
     if (state.drawerOpen) {
       const drawer = document.createElement('div');
-      drawer.className = 'ag-drawer';
-      const clampedVh = Math.max(24, Math.min(68, Number(state.drawerHeightVh) || 44));
+      drawer.className = `ag-drawer is-${state.drawerMode || 'split'}`;
+      drawer.setAttribute('data-drawer-mode', state.drawerMode || 'split');
+      const clampedVh = Math.max(24, Math.min(72, Number(state.drawerHeightVh) || 44));
       drawer.style.setProperty('--ag-drawer-h', `${clampedVh}dvh`);
 
+      const drawerHead = document.createElement('div');
+      drawerHead.className = 'ag-drawer-head';
+
+      const drawerTitle = document.createElement('span');
+      drawerTitle.className = 'ag-drawer-head-title';
+      drawerTitle.textContent = powerCount > 0 ? `Filters (${powerCount})` : 'Filters';
+
+      // Inline resize grip occupying the flexible middle space (saves an entire separate empty row!)
       const handle = document.createElement('div');
       handle.className = 'ag-resize-handle';
-      handle.title = 'Drag to resize filter pane';
+      handle.title = 'Drag up/down to resize';
       handle.setAttribute('role', 'separator');
       handle.setAttribute('aria-orientation', 'horizontal');
       const grip = document.createElement('span');
@@ -1026,8 +1038,11 @@ export function createDataGrid(container, config = {}) {
         if (!dragging) return;
         const clientY = e.touches ? e.touches[0].clientY : e.clientY;
         const deltaVh = ((startY - clientY) / (window.innerHeight || 844)) * 100;
-        const nextVh = Math.max(24, Math.min(68, Math.round(startVh + deltaVh)));
+        const nextVh = Math.max(24, Math.min(72, Math.round(startVh + deltaVh)));
+        state.drawerMode = 'split';
         state.drawerHeightVh = nextVh;
+        drawer.className = 'ag-drawer is-split';
+        drawer.setAttribute('data-drawer-mode', 'split');
         drawer.style.setProperty('--ag-drawer-h', `${nextVh}dvh`);
       };
       const onUp = () => {
@@ -1040,6 +1055,12 @@ export function createDataGrid(container, config = {}) {
         persistState();
       };
       const startDrag = (e) => {
+        if (state.drawerMode === 'min') {
+          state.drawerMode = 'split';
+          persistState();
+          render();
+          return;
+        }
         dragging = true;
         startY = e.touches ? e.touches[0].clientY : e.clientY;
         startVh = state.drawerHeightVh || clampedVh;
@@ -1050,39 +1071,69 @@ export function createDataGrid(container, config = {}) {
       };
       handle.addEventListener('pointerdown', startDrag);
       handle.addEventListener('touchstart', startDrag, { passive: true });
-      drawer.appendChild(handle);
 
-      const drawerHead = document.createElement('div');
-      drawerHead.className = 'ag-drawer-head';
-      const drawerTitle = document.createElement('span');
-      drawerTitle.className = 'ag-drawer-head-title';
-      drawerTitle.textContent = 'Filters & Controls';
       const drawerCtrls = document.createElement('div');
-      drawerCtrls.className = 'ag-inline';
-      for (const [lbl, vh] of [['S', 30], ['M', 46], ['L', 64]]) {
-        const sb = document.createElement('button');
-        sb.type = 'button';
-        sb.className = `ag-btn ag-btn-sm${Math.abs(clampedVh - vh) < 7 ? ' active' : ''}`;
-        sb.textContent = lbl;
-        sb.title = `Resize pane to ${vh}%`;
-        sb.addEventListener('click', () => {
-          state.drawerHeightVh = vh;
-          drawer.style.setProperty('--ag-drawer-h', `${vh}dvh`);
-          persistState();
+      drawerCtrls.className = 'ag-win-ctrls';
+
+      const makeWinBtn = (ariaLabel, svgPath, onClick, isActive = false, extraCls = '') => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `ag-win-btn${isActive ? ' active' : ''}${extraCls ? ` ${extraCls}` : ''}`;
+        b.setAttribute('aria-label', ariaLabel);
+        b.title = ariaLabel;
+        b.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${svgPath}</svg>`;
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onClick();
         });
-        drawerCtrls.appendChild(sb);
-      }
-      const drawerDoneBtn = document.createElement('button');
-      drawerDoneBtn.type = 'button';
-      drawerDoneBtn.className = 'ag-btn ag-btn-primary ag-btn-sm';
-      drawerDoneBtn.textContent = 'Done';
-      drawerDoneBtn.addEventListener('click', () => {
-        state.drawerOpen = false;
-        render();
-      });
-      drawerCtrls.appendChild(drawerDoneBtn);
-      drawerHead.append(drawerTitle, drawerCtrls);
+        return b;
+      };
+
+      const isMin = state.drawerMode === 'min';
+      const isMax = state.drawerMode === 'max';
+      const minBtn = makeWinBtn(
+        isMin ? 'Restore filters' : 'Minimize filters',
+        isMin ? '<polyline points="18 15 12 9 6 15"/>' : '<line x1="5" y1="12" x2="19" y2="12"/>',
+        () => {
+          state.drawerMode = isMin ? 'split' : 'min';
+          persistState();
+          render();
+        },
+        isMin
+      );
+      const maxBtn = makeWinBtn(
+        isMax ? 'Restore split height' : 'Maximize filters',
+        isMax
+          ? '<rect x="7" y="7" width="11" height="11" rx="1"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>'
+          : '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+        () => {
+          state.drawerMode = isMax ? 'split' : 'max';
+          persistState();
+          render();
+        },
+        isMax
+      );
+      const closeBtn = makeWinBtn(
+        'Close filters',
+        '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+        () => {
+          state.drawerOpen = false;
+          state.drawerMode = 'split';
+          persistState();
+          render();
+        },
+        false,
+        'ag-win-close'
+      );
+      drawerCtrls.append(minBtn, maxBtn, closeBtn);
+      drawerHead.append(drawerTitle, handle, drawerCtrls);
       drawer.appendChild(drawerHead);
+
+      const drawerBody = document.createElement('div');
+      drawerBody.className = 'ag-drawer-body';
+      drawerBody.addEventListener('scroll', () => {
+        state.drawerScrollTop = drawerBody.scrollTop;
+      }, { passive: true });
 
       // Quick Filters as Row #1 inside Filter pane (2 taps from anywhere!)
       if (quickFilters.length > 0) {
@@ -1116,7 +1167,7 @@ export function createDataGrid(container, config = {}) {
           qfPills.appendChild(qp);
         }
         qfSec.append(qfLbl, qfPills);
-        drawer.appendChild(qfSec);
+        drawerBody.appendChild(qfSec);
       }
 
       // 1. Typed Column Filters (WHERE)
@@ -1125,7 +1176,7 @@ export function createDataGrid(container, config = {}) {
         const secTitle = document.createElement('div');
         secTitle.className = 'ag-drawer-title';
         secTitle.textContent = 'Filter by Column';
-        drawer.appendChild(secTitle);
+        drawerBody.appendChild(secTitle);
 
         const fGrid = document.createElement('div');
         fGrid.className = 'ag-filter-grid';
@@ -1421,7 +1472,7 @@ export function createDataGrid(container, config = {}) {
           }
           fGrid.appendChild(wrap);
         }
-        drawer.appendChild(fGrid);
+        drawerBody.appendChild(fGrid);
       }
 
       // 2. Multi-Column Sort Stack (ORDER BY col1, col2, ...)
@@ -1447,7 +1498,7 @@ export function createDataGrid(container, config = {}) {
           render();
         });
         sortHeader.append(sTitle, addSortBtn);
-        drawer.appendChild(sortHeader);
+        drawerBody.appendChild(sortHeader);
 
         const sortList = document.createElement('div');
         sortList.className = 'ag-sort-stack';
@@ -1507,7 +1558,7 @@ export function createDataGrid(container, config = {}) {
             sortList.appendChild(sRow);
           });
         }
-        drawer.appendChild(sortList);
+        drawerBody.appendChild(sortList);
       }
 
       // 3. GROUP BY
@@ -1537,7 +1588,7 @@ export function createDataGrid(container, config = {}) {
           renderDynamicSlots();
         });
         grpWrap.append(gLbl, gSel);
-        drawer.appendChild(grpWrap);
+        drawerBody.appendChild(grpWrap);
       }
 
       // 3b. SELECT — Column Visibility Picker
@@ -1569,7 +1620,7 @@ export function createDataGrid(container, config = {}) {
           colWrap.appendChild(lbl);
         }
         colSec.append(colTitle, colWrap);
-        drawer.appendChild(colSec);
+        drawerBody.appendChild(colSec);
       }
 
       // 4. Export & Reset
@@ -1655,7 +1706,7 @@ export function createDataGrid(container, config = {}) {
           if (e.key === 'Enter') { e.preventDefault(); doSaveView(); }
         });
         viewRow.append(viewInp, saveViewBtn);
-        drawer.appendChild(viewRow);
+        drawerBody.appendChild(viewRow);
       }
 
       const openImportModal = () => {
@@ -1798,8 +1849,12 @@ export function createDataGrid(container, config = {}) {
       }
 
       drawerFooter.append(csvBtn, jsonBtn, resetBtn);
-      drawer.appendChild(drawerFooter);
+      drawerBody.appendChild(drawerFooter);
+      drawer.appendChild(drawerBody);
       root.appendChild(drawer);
+      if (state.drawerScrollTop > 0 && state.drawerMode !== 'min') {
+        requestAnimationFrame(() => { drawerBody.scrollTop = state.drawerScrollTop; });
+      }
     }
 
     const bodySlot = document.createElement('div');
@@ -2148,6 +2203,12 @@ export function createDataGrid(container, config = {}) {
           titleEl.textContent = primaryCol ? String(row[primaryCol.key] ?? '') : String(id);
           topRow.appendChild(titleEl);
           const badgeTxt = getPrimaryBadge(row);
+          if (String(row.isGem) === 'Yes') {
+            const gp = document.createElement('span');
+            gp.className = 'ag-gem-pill';
+            gp.textContent = 'Gem';
+            topRow.appendChild(gp);
+          }
           if (badgeTxt) {
             const bp = document.createElement('span');
             bp.className = 'ag-tone-pill';

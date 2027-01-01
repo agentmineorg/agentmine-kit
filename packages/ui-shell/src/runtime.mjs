@@ -395,7 +395,7 @@ export function wireUiShell({
         doc,
         isPaused: () => Boolean(
           (popover && !popover.classList.contains('hidden')) ||
-          doc.querySelector?.('.modal-backdrop:not(.hidden), [role="dialog"]:not(.hidden)')
+          doc.querySelector?.('.modal-backdrop:not(.hidden), [role="dialog"]:not(.hidden), .ag-drawer:not(.is-min)')
         ),
       })
     : () => {};
