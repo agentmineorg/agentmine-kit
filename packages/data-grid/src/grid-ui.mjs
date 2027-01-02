@@ -306,6 +306,18 @@ export function createDataGrid(container, config = {}) {
     return '';
   };
 
+  const ALL_DOCK_TOOLS = [
+    { id: 'filter', label: 'Controls' },
+    { id: 'pages', label: 'Pages' },
+    { id: 'search', label: 'Search' },
+    { id: 'group', label: 'Fold' },
+    { id: 'sort', label: 'Sort' },
+    { id: 'view', label: 'View' },
+    { id: 'default', label: 'Default' },
+  ];
+  const DEFAULT_DOCK_TOOLS = ['filter', 'pages'];
+  const validDockIds = new Set(ALL_DOCK_TOOLS.map((t) => t.id));
+
   const state = {
     rows: Array.isArray(config.rows) ? config.rows : [],
     search: urlQuery || (typeof savedState?.search === 'string' ? savedState.search : ''),
@@ -339,6 +351,9 @@ export function createDataGrid(container, config = {}) {
     drawerMode: savedState?.drawerMode === 'min' || savedState?.drawerMode === 'max' ? savedState.drawerMode : 'split',
     drawerHeightVh: Number(savedState?.drawerHeightVh) || 44,
     drawerScrollTop: 0,
+    dockTools: Array.isArray(savedState?.dockTools) && savedState.dockTools.length
+      ? savedState.dockTools.filter((id) => validDockIds.has(id))
+      : [...DEFAULT_DOCK_TOOLS],
     viewMenuOpen: false,
     quickSearchOpen: false,
     expandedDetailsIds: new Set(),
@@ -371,6 +386,7 @@ export function createDataGrid(container, config = {}) {
           viewMode: state.viewMode,
           drawerMode: state.drawerMode,
           drawerHeightVh: state.drawerHeightVh,
+          dockTools: [...state.dockTools],
           visibleCols: [...state.visibleCols],
           pageSize: state.pageSize,
           activeViewId: state.activeViewId,
@@ -1009,7 +1025,66 @@ export function createDataGrid(container, config = {}) {
       render();
     });
 
-    dockRow.append(tSearchBtn, tFilterBtn, tGroupBtn, tSortBtn, tViewBtn);
+    const activeDock = new Set(state.dockTools.length ? state.dockTools : DEFAULT_DOCK_TOOLS);
+    const tPagesPrev = document.createElement('button');
+    tPagesPrev.type = 'button';
+    tPagesPrev.className = 'ag-dock-btn ag-dock-page-btn';
+    tPagesPrev.textContent = '‹';
+    tPagesPrev.title = 'Previous page';
+    tPagesPrev.setAttribute('aria-label', 'Previous page');
+    tPagesPrev.disabled = res.page <= 1;
+    tPagesPrev.addEventListener('click', () => {
+      if (state.page <= 1) return;
+      state.page -= 1;
+      state.openGroupsInit = false;
+      if (state.serverMode) emitQuery(true);
+      renderDynamicSlots();
+    });
+
+    const tPagesInfo = document.createElement('span');
+    tPagesInfo.className = 'ag-dock-page-info';
+    tPagesInfo.textContent = `${res.page} / ${res.totalPages}`;
+
+    const tPagesNext = document.createElement('button');
+    tPagesNext.type = 'button';
+    tPagesNext.className = 'ag-dock-btn ag-dock-page-btn';
+    tPagesNext.textContent = '›';
+    tPagesNext.title = 'Next page';
+    tPagesNext.setAttribute('aria-label', 'Next page');
+    tPagesNext.disabled = res.page >= res.totalPages;
+    tPagesNext.addEventListener('click', () => {
+      if (state.page >= (lastResult?.totalPages || res.totalPages)) return;
+      state.page += 1;
+      state.openGroupsInit = false;
+      if (state.serverMode) emitQuery(true);
+      renderDynamicSlots();
+    });
+
+    const tPagesGroup = document.createElement('div');
+    tPagesGroup.className = 'ag-dock-pages';
+    tPagesGroup.append(tPagesPrev, tPagesInfo, tPagesNext);
+
+    const tDefaultBtn = document.createElement('button');
+    tDefaultBtn.type = 'button';
+    tDefaultBtn.className = `ag-dock-btn${!isAtDefaultView() ? ' active' : ''}`;
+    tDefaultBtn.textContent = '↺';
+    tDefaultBtn.title = 'Restore Default View';
+    tDefaultBtn.setAttribute('aria-label', 'Restore Default View');
+    tDefaultBtn.addEventListener('click', () => applyView(DEFAULT_VIEW));
+
+    const toolEls = {
+      filter: tFilterBtn,
+      pages: tPagesGroup,
+      search: tSearchBtn,
+      group: tGroupBtn,
+      sort: tSortBtn,
+      view: tViewBtn,
+      default: tDefaultBtn,
+    };
+    for (const def of ALL_DOCK_TOOLS) {
+      if (activeDock.has(def.id) && toolEls[def.id]) dockRow.appendChild(toolEls[def.id]);
+    }
+    if (!dockRow.childNodes.length) dockRow.appendChild(tFilterBtn);
     thumbDock.appendChild(dockRow);
     root.appendChild(thumbDock);
 
@@ -1957,6 +2032,39 @@ export function createDataGrid(container, config = {}) {
       }
 
       drawerFooter.append(csvBtn, jsonBtn, resetBtn);
+      // Quick Bar customization (user chooses which buttons appear in the bottom tool row!)
+      const barSec = document.createElement('div');
+      barSec.className = 'ag-drawer-section';
+      const barTitle = document.createElement('div');
+      barTitle.className = 'ag-drawer-title';
+      barTitle.textContent = 'Quick Bar Buttons';
+      const barPills = document.createElement('div');
+      barPills.className = 'ag-pills';
+      for (const tool of ALL_DOCK_TOOLS) {
+        const isOn = state.dockTools.includes(tool.id);
+        const tb = document.createElement('button');
+        tb.type = 'button';
+        tb.className = `ag-pill${isOn ? ' active' : ''}`;
+        tb.setAttribute('data-dock-toggle', tool.id);
+        tb.textContent = tool.label;
+        tb.addEventListener('click', () => {
+          const cur = new Set(state.dockTools);
+          if (cur.has(tool.id)) {
+            if (tool.id === 'filter' && cur.size === 1) return;
+            cur.delete(tool.id);
+          } else {
+            cur.add(tool.id);
+          }
+          state.dockTools = ALL_DOCK_TOOLS.map((t) => t.id).filter((id) => cur.has(id));
+          if (!state.dockTools.includes('filter')) state.dockTools.unshift('filter');
+          persistState();
+          render();
+        });
+        barPills.appendChild(tb);
+      }
+      barSec.append(barTitle, barPills);
+      drawerBody.appendChild(barSec);
+
       drawerBody.appendChild(drawerFooter);
       drawer.appendChild(drawerBody);
       root.appendChild(drawer);
@@ -2046,6 +2154,9 @@ export function createDataGrid(container, config = {}) {
       const pc = countActivePowerControls();
       drawerBtn.textContent = pc > 0 ? `Filters (${pc})` : 'Filter';
       drawerBtn.classList.toggle('active', state.drawerOpen || pc > 0);
+      tPagesInfo.textContent = `${r.page} / ${r.totalPages}`;
+      tPagesPrev.disabled = r.page <= 1;
+      tPagesNext.disabled = r.page >= r.totalPages;
       tFilterBtn.textContent = state.selectedIds.size > 0
         ? `Sel (${state.selectedIds.size})`
         : pc > 0 ? `Filter (${pc})` : 'Filter';

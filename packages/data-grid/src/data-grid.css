@@ -931,6 +931,10 @@
 .ag-rows-list .ag-compact-row:last-child {
   border-bottom: 0;
 }
+.ag-drawer-section .ag-pills {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
 .ag-drawer-top-actions {
   display: flex;
   align-items: center;
@@ -983,27 +987,51 @@
     pointer-events: none;
   }
   .ag-thumb-dock-row {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    display: flex;
     align-items: center;
+    justify-content: space-between;
     height: 28px;
-    padding: 1px 3px;
-    gap: 2px;
+    padding: 1px 6px;
+    gap: 4px;
     background: var(--surface, #000000);
     border-top: 1px solid var(--border, #2f3336);
   }
   .ag-dock-btn {
+    flex: 0 1 auto;
     height: 24px;
-    padding: 0 3px;
+    padding: 0 8px;
     border: 0;
     border-radius: 5px;
     background: transparent;
     color: var(--text, #e7e9ea);
-    font-size: 10px;
+    font-size: 10.5px;
     font-weight: 700;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .ag-dock-pages {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+  }
+  .ag-dock-page-btn {
+    min-width: 26px;
+    padding: 0 6px;
+    font-size: 13px;
+    line-height: 1;
+  }
+  .ag-dock-page-btn:disabled {
+    opacity: 0.35;
+  }
+  .ag-dock-page-info {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted, #8b949e);
+    font-variant-numeric: tabular-nums;
+    padding: 0 4px;
+    white-space: nowrap;
   }
   .ag-dock-btn.active {
     background: var(--accent-soft, rgba(29, 155, 240, 0.14));
