@@ -969,13 +969,13 @@
   }
   .ag-sql-table th, .ag-sql-table td { padding: 5px 7px; font-size: 11.5px; }
 
-  /* Ultra-slim 28px customizable Tools bar stacked flush above Nav body + 30px Nav bar! */
+  /* State 1/2/3 natural accordion: Tools bar sits directly ABOVE Tools body (no duplicate header row!) */
   .ag-thumb-dock {
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(30px + var(--ui-nav-body-h, 0px) + env(safe-area-inset-bottom, 0px));
-    z-index: 46;
+    bottom: calc(30px + var(--ag-b2-pad, 0px) + var(--ui-nav-body-h, 0px) + env(safe-area-inset-bottom, 0px));
+    z-index: 49;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -987,6 +987,7 @@
     pointer-events: none;
   }
   .ag-thumb-dock-row {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -995,6 +996,41 @@
     gap: 4px;
     background: var(--surface, #000000);
     border-top: 1px solid var(--border, #2f3336);
+  }
+  .ag-thumb-dock-row.is-open {
+    background: var(--surface-2, #16181c);
+  }
+  .ag-seam-drag {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -6px;
+    height: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: ns-resize;
+    touch-action: none;
+    z-index: 2;
+  }
+  .ag-seam-grip {
+    width: 30px;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--muted, #8b949e);
+    opacity: 0.45;
+  }
+  .ag-bar-win-ctrls {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    flex-shrink: 0;
+  }
+  .ag-bar-win-ctrls .ag-win-btn {
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+    line-height: 1;
   }
   .ag-dock-btn {
     flex: 0 1 auto;
@@ -1062,21 +1098,21 @@
   }
   .ag-thumb-search-pop .ag-search { flex: 1; min-width: 0; min-height: 30px; }
 
-  /* Flat independent Block 2 split pane — zero radius, zero shadow, zero thick border! */
+  /* Flat independent Tools body directly BELOW Tools bar (zero duplicate header row on mobile!) */
   .ag-drawer-backdrop { display: none !important; }
   .ag-drawer {
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(58px + var(--ui-nav-body-h, 0px) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(30px + env(safe-area-inset-bottom, 0px));
     top: auto;
     z-index: 48;
     display: flex;
     flex-direction: column;
     gap: 0;
-    height: var(--ag-drawer-h, 44dvh);
-    max-height: 80dvh;
-    min-height: 24dvh;
+    height: var(--ag-b2-pad, 44dvh);
+    max-height: calc(100dvh - var(--ui-topbar-h, 40px) - 58px);
+    min-height: 0;
     overflow: hidden;
     margin: 0;
     padding: 0;
@@ -1087,11 +1123,7 @@
     box-shadow: none;
   }
   .ag-drawer.is-min {
-    height: 32px !important;
-    min-height: 32px !important;
-  }
-  .ag-drawer.is-min .ag-drawer-body {
-    display: none;
+    display: none !important;
   }
   .ag-drawer.is-max {
     height: calc(100dvh - var(--ui-topbar-h, 40px) - 58px - env(safe-area-inset-bottom, 0px)) !important;
@@ -1099,14 +1131,7 @@
     border-radius: 0;
   }
   .ag-drawer-head {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 34px;
-    padding: 0 6px 0 10px;
-    border-bottom: 1px solid var(--border, #2f3336);
-    background: var(--surface-2, #16181c);
+    display: none !important;
   }
   :root[data-hand="left"] .ag-drawer-head {
     flex-direction: row-reverse;

@@ -1254,34 +1254,35 @@ export async function auditLiveApp({
             const activeSub = document.querySelector('.tab-panel.active .sub-panel.active') || document.querySelector('.tab-panel.active');
             const drawer = activeSub?.querySelector('.ag-drawer');
             if (!drawer) return null;
-            const head = drawer.querySelector('.ag-drawer-head');
+            const dockRow = activeSub?.querySelector('.ag-thumb-dock-row');
             const body = drawer.querySelector('.ag-drawer-body');
             const bd = activeSub.querySelector('.ag-drawer-backdrop');
             if (body) body.scrollTop = 180;
-            const headRect = head ? head.getBoundingClientRect() : null;
+            const barRect = dockRow ? dockRow.getBoundingClientRect() : null;
             const drawerRect = drawer.getBoundingClientRect();
             const backdropHidden = !bd || getComputedStyle(bd).display === 'none';
-            const hasGrip = Boolean(head?.querySelector('.ag-resize-handle'));
-            const hasMin = Boolean(head?.querySelector('[aria-label*="Minimize"], [aria-label*="Restore filters"]'));
-            const hasMax = Boolean(head?.querySelector('[aria-label*="Maximize"], [aria-label*="Restore split"]'));
-            const hasClose = Boolean(head?.querySelector('[aria-label*="Close filters"]'));
-            const headPinned = headRect ? Math.abs(headRect.top - drawerRect.top) <= 6 : false;
+            const hasGrip = Boolean(dockRow?.querySelector('.ag-seam-drag'));
+            const hasMax = Boolean(dockRow?.querySelector('[aria-label*="Maximize"], [aria-label*="Restore split"]'));
+            const hasClose = Boolean(dockRow?.querySelector('[aria-label*="Close tools"], [aria-label*="Close filters"]'));
+            const dupHead = drawer.querySelector('.ag-drawer-head');
+            const dupHeadHidden = !dupHead || getComputedStyle(dupHead).display === 'none';
+            const barAboveBody = barRect ? Math.abs(Math.round(barRect.bottom) - Math.round(drawerRect.top)) <= 2 : false;
             return {
-              headH: headRect ? Math.round(headRect.height) : 0,
+              headH: barRect ? Math.round(barRect.height) : 0,
               backdropHidden,
               hasGrip,
-              hasMin,
               hasMax,
               hasClose,
-              headPinned,
+              dupHeadHidden,
+              barAboveBody,
             };
           }).catch(() => null);
           if (b2Info) {
-            const ok = b2Info.headH > 0 && b2Info.headH <= 40 && b2Info.backdropHidden
-              && b2Info.hasGrip && b2Info.hasMin && b2Info.hasMax && b2Info.hasClose && b2Info.headPinned;
+            const ok = b2Info.headH > 0 && b2Info.headH <= 36 && b2Info.backdropHidden
+              && b2Info.hasGrip && b2Info.hasMax && b2Info.hasClose && b2Info.dupHeadHidden && b2Info.barAboveBody;
             block2HeaderCheck = { ok, detail: JSON.stringify(b2Info) };
           }
-          // Check scroll-to-bottom zero overlap when split pane is open
+          // Check scroll-to-bottom zero overlap against Tools bar (which sits directly above Tools body)
           const overlapInfo = await page.evaluate(() => {
             const scroller = document.documentElement.classList.contains('ag-split-active')
               ? document.querySelector('.app-main')
@@ -1289,19 +1290,19 @@ export async function auditLiveApp({
             if (scroller) scroller.scrollTop = scroller.scrollHeight;
             else window.scrollTo(0, document.documentElement.scrollHeight);
             const activeSub = document.querySelector('.tab-panel.active .sub-panel.active') || document.querySelector('.tab-panel.active');
-            const drawer = activeSub?.querySelector('.ag-drawer');
+            const bar = activeSub?.querySelector('.ag-thumb-dock-row') || activeSub?.querySelector('.ag-drawer');
             const items = activeSub ? [...activeSub.querySelectorAll('.ag-compact-row, .ag-default-row, .ag-map-leaf')] : [];
             const last = items[items.length - 1];
-            if (!drawer || !last) return null;
+            if (!bar || !last) return null;
             const lastBottom = Math.round(last.getBoundingClientRect().bottom);
-            const drawerTop = Math.round(drawer.getBoundingClientRect().top);
-            return { lastBottom, drawerTop, ok: lastBottom <= drawerTop + 4 };
+            const barTop = Math.round(bar.getBoundingClientRect().top);
+            return { lastBottom, drawerTop: barTop, ok: lastBottom <= barTop + 4 };
           }).catch(() => null);
           if (overlapInfo) {
             block2OverlapCheck = { ok: overlapInfo.ok, detail: `lastBottom=${overlapInfo.lastBottom}, drawerTop=${overlapInfo.drawerTop}` };
           }
-          // Close Block 2 cleanly so zero side effects remain
-          const closeBtn = page.locator(`${activeGridPrefix} [aria-label="Close filters"]`).first();
+          // Close Tools cleanly so zero side effects remain
+          const closeBtn = page.locator(`${activeGridPrefix} [aria-label="Close tools"], ${activeGridPrefix} [aria-label="Close filters"]`).first();
           if (await closeBtn.count()) await closeBtn.click().catch(() => {});
           await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
         }

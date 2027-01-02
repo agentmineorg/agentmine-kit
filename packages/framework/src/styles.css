@@ -416,6 +416,7 @@ button.status-pill:hover { filter: brightness(1.06); }
     border-radius: 0;
     border-left: 0;
     border-right: 0;
+    border-top: 0;
     padding: 8px 10px;
     box-shadow: none;
     background: var(--bg);
@@ -443,7 +444,7 @@ button.status-pill:hover { filter: brightness(1.06); }
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(30px + env(safe-area-inset-bottom, 0px));
+    bottom: 0;
     z-index: 46;
     display: flex;
     flex-direction: column;
@@ -451,7 +452,7 @@ button.status-pill:hover { filter: brightness(1.06); }
     height: var(--ui-nav-body-h, 38dvh);
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 10px;
+    padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--border);
     background: var(--bg);
   }
@@ -499,14 +500,33 @@ button.status-pill:hover { filter: brightness(1.06); }
     position: fixed;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: calc(var(--ui-nav-body-h, 0px) + env(safe-area-inset-bottom, 0px));
     z-index: 47;
     display: flex;
     align-items: center;
     height: 30px;
-    padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
     background: var(--surface);
     border-top: 1px solid var(--border);
+  }
+  .ui-crumb-bar.is-open {
+    background: var(--surface-2);
+  }
+  .ui-nav-seam {
+    display: none;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -6px;
+    height: 12px;
+    align-items: center;
+    justify-content: center;
+    cursor: ns-resize;
+    touch-action: none;
+    z-index: 2;
+  }
+  .ui-crumb-bar.is-open .ui-nav-seam {
+    display: flex;
   }
   .ui-crumb-toggle {
     display: flex;

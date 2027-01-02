@@ -1023,11 +1023,13 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
   crumbBar.setAttribute('aria-label', 'Navigation breadcrumb bar');
 
   let navOpen = false;
+  let navHeightVh = 38;
   const setNavOpen = (open, emit = true) => {
     navOpen = Boolean(open);
     navBody.hidden = !navOpen;
-    document.documentElement.style.setProperty('--ui-nav-body-h', navOpen ? '38dvh' : '0px');
+    document.documentElement.style.setProperty('--ui-nav-body-h', navOpen ? `${navHeightVh}dvh` : '0px');
     document.documentElement.classList.toggle('ui-nav-open', navOpen);
+    crumbBar.classList.toggle('is-open', navOpen);
     crumbBar.setAttribute('aria-expanded', navOpen ? 'true' : 'false');
     const chev = crumbBar.querySelector('.ui-crumb-chev');
     if (chev) chev.textContent = navOpen ? '▾' : '▴';
@@ -1036,6 +1038,47 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
       document.dispatchEvent(new CustomEvent('agentmine:nav-toggle', { detail: { open: true } }));
     }
   };
+
+  // Drag top border of Nav bar to resize Nav body smoothly (identical primitive to Tools bar!)
+  const navSeam = document.createElement('div');
+  navSeam.className = 'ui-nav-seam';
+  navSeam.title = 'Drag top border to resize Nav';
+  navSeam.setAttribute('role', 'separator');
+  navSeam.setAttribute('aria-orientation', 'horizontal');
+  const navGrip = document.createElement('span');
+  navGrip.className = 'ag-seam-grip';
+  navSeam.appendChild(navGrip);
+  let nDragging = false;
+  let nStartY = 0;
+  let nStartVh = navHeightVh;
+  const nMove = (e) => {
+    if (!nDragging) return;
+    const y = e.touches ? e.touches[0].clientY : e.clientY;
+    navHeightVh = Math.max(20, Math.min(68, Math.round(nStartVh + ((nStartY - y) / (window.innerHeight || 844)) * 100)));
+    document.documentElement.style.setProperty('--ui-nav-body-h', `${navHeightVh}dvh`);
+  };
+  const nUp = () => {
+    if (!nDragging) return;
+    nDragging = false;
+    window.removeEventListener('pointermove', nMove);
+    window.removeEventListener('pointerup', nUp);
+    window.removeEventListener('touchmove', nMove);
+    window.removeEventListener('touchend', nUp);
+  };
+  const nStart = (e) => {
+    if (!navOpen) return;
+    e.stopPropagation();
+    nDragging = true;
+    nStartY = e.touches ? e.touches[0].clientY : e.clientY;
+    nStartVh = navHeightVh;
+    window.addEventListener('pointermove', nMove, { passive: true });
+    window.addEventListener('pointerup', nUp);
+    window.addEventListener('touchmove', nMove, { passive: true });
+    window.addEventListener('touchend', nUp);
+  };
+  navSeam.addEventListener('pointerdown', nStart);
+  navSeam.addEventListener('touchstart', nStart, { passive: true });
+  crumbBar.appendChild(navSeam);
 
   document.addEventListener('agentmine:tools-toggle', (e) => {
     if (e?.detail?.open && navOpen) setNavOpen(false, false);
@@ -1093,7 +1136,7 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
   };
 
   syncBreadcrumbs = () => {
-    crumbBar.textContent = '';
+    crumbBar.querySelector('.ui-crumb-toggle')?.remove();
     const tabBtns = [...document.querySelectorAll('#mobileBottomNav [data-tab]')];
     const activeTabBtn = tabBtns.find((b) => b.classList.contains('active')) || tabBtns[0];
     const activePanel = document.querySelector('.tab-panel.active');

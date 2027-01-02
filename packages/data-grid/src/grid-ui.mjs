@@ -447,17 +447,13 @@ export function createDataGrid(container, config = {}) {
       const isMob = typeof window !== 'undefined' && window.innerWidth <= 780;
       const splitOn = Boolean(state.drawerOpen && isMob);
       rootEl.classList.toggle('ag-split-active', splitOn);
-      if (splitOn) {
-        document.body?.classList?.remove('ui-chrome-hidden');
-      }
-      if (!state.drawerOpen) {
+      if (splitOn) document.body?.classList?.remove('ui-chrome-hidden');
+      if (!state.drawerOpen || state.drawerMode === 'min') {
         rootEl.style.setProperty('--ag-b2-pad', '0px');
       } else if (state.drawerMode === 'max') {
         rootEl.style.setProperty('--ag-b2-pad', 'calc(100dvh - var(--ui-topbar-h, 40px) - 58px)');
-      } else if (state.drawerMode === 'min') {
-        rootEl.style.setProperty('--ag-b2-pad', '32px');
       } else {
-        const vh = Math.max(24, Math.min(76, Number(state.drawerHeightVh) || 44));
+        const vh = Math.max(20, Math.min(72, Number(state.drawerHeightVh) || 44));
         rootEl.style.setProperty('--ag-b2-pad', `${vh}dvh`);
       }
     } catch {}
@@ -947,7 +943,57 @@ export function createDataGrid(container, config = {}) {
     }
 
     const dockRow = document.createElement('div');
-    dockRow.className = 'ag-thumb-dock-row';
+    dockRow.className = `ag-thumb-dock-row${state.drawerOpen ? ' is-open' : ''}`;
+
+    // When Tools is open, attach direct top-border drag resize right onto Tools bar itself (zero extra header row!)
+    if (state.drawerOpen && state.drawerMode !== 'min') {
+      const seamHandle = document.createElement('div');
+      seamHandle.className = 'ag-seam-drag';
+      seamHandle.title = 'Drag top border to resize Tools';
+      seamHandle.setAttribute('role', 'separator');
+      seamHandle.setAttribute('aria-orientation', 'horizontal');
+      const seamGrip = document.createElement('span');
+      seamGrip.className = 'ag-seam-grip';
+      seamHandle.appendChild(seamGrip);
+      let sDragging = false;
+      let sStartY = 0;
+      let sStartVh = Number(state.drawerHeightVh) || 44;
+      const sMove = (e) => {
+        if (!sDragging) return;
+        const y = e.touches ? e.touches[0].clientY : e.clientY;
+        const nextVh = Math.max(20, Math.min(72, Math.round(sStartVh + ((sStartY - y) / (window.innerHeight || 844)) * 100)));
+        state.drawerMode = 'split';
+        state.drawerHeightVh = nextVh;
+        document.documentElement.style.setProperty('--ag-b2-pad', `${nextVh}dvh`);
+        const dr = root.querySelector('.ag-drawer');
+        if (dr) {
+          dr.className = 'ag-drawer is-split';
+          dr.style.setProperty('--ag-drawer-h', `${nextVh}dvh`);
+        }
+      };
+      const sUp = () => {
+        if (!sDragging) return;
+        sDragging = false;
+        window.removeEventListener('pointermove', sMove);
+        window.removeEventListener('pointerup', sUp);
+        window.removeEventListener('touchmove', sMove);
+        window.removeEventListener('touchend', sUp);
+        persistState();
+      };
+      const sStart = (e) => {
+        e.stopPropagation();
+        sDragging = true;
+        sStartY = e.touches ? e.touches[0].clientY : e.clientY;
+        sStartVh = Number(state.drawerHeightVh) || 44;
+        window.addEventListener('pointermove', sMove, { passive: true });
+        window.addEventListener('pointerup', sUp);
+        window.addEventListener('touchmove', sMove, { passive: true });
+        window.addEventListener('touchend', sUp);
+      };
+      seamHandle.addEventListener('pointerdown', sStart);
+      seamHandle.addEventListener('touchstart', sStart, { passive: true });
+      dockRow.appendChild(seamHandle);
+    }
 
     const tSearchBtn = document.createElement('button');
     tSearchBtn.type = 'button';
@@ -1094,6 +1140,46 @@ export function createDataGrid(container, config = {}) {
       if (activeDock.has(def.id) && toolEls[def.id]) dockRow.appendChild(toolEls[def.id]);
     }
     if (!dockRow.childNodes.length) dockRow.appendChild(tFilterBtn);
+    if (state.drawerOpen && state.drawerMode !== 'min') {
+      const openCtrls = document.createElement('div');
+      openCtrls.className = 'ag-bar-win-ctrls';
+      if (!isAtDefaultView()) {
+        const dBtn = document.createElement('button');
+        dBtn.type = 'button';
+        dBtn.className = 'ag-win-btn';
+        dBtn.setAttribute('aria-label', 'Restore Default View');
+        dBtn.title = 'Restore Default View';
+        dBtn.textContent = '↺';
+        dBtn.addEventListener('click', () => applyView(DEFAULT_VIEW));
+        openCtrls.appendChild(dBtn);
+      }
+      const isMaxOpen = state.drawerMode === 'max';
+      const mxBtn = document.createElement('button');
+      mxBtn.type = 'button';
+      mxBtn.className = `ag-win-btn${isMaxOpen ? ' active' : ''}`;
+      mxBtn.setAttribute('aria-label', isMaxOpen ? 'Restore split height' : 'Maximize tools');
+      mxBtn.title = isMaxOpen ? 'Restore split height' : 'Maximize tools';
+      mxBtn.textContent = isMaxOpen ? '❐' : '□';
+      mxBtn.addEventListener('click', () => {
+        state.drawerMode = isMaxOpen ? 'split' : 'max';
+        persistState();
+        render();
+      });
+      const clBtn = document.createElement('button');
+      clBtn.type = 'button';
+      clBtn.className = 'ag-win-btn ag-win-close';
+      clBtn.setAttribute('aria-label', 'Close tools');
+      clBtn.title = 'Close tools';
+      clBtn.textContent = '×';
+      clBtn.addEventListener('click', () => {
+        state.drawerOpen = false;
+        state.drawerMode = 'split';
+        persistState();
+        render();
+      });
+      openCtrls.append(mxBtn, clBtn);
+      dockRow.appendChild(openCtrls);
+    }
     thumbDock.appendChild(dockRow);
     root.appendChild(thumbDock);
 
