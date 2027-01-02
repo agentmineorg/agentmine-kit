@@ -307,7 +307,8 @@ export function createDataGrid(container, config = {}) {
   };
 
   const ALL_DOCK_TOOLS = [
-    { id: 'filter', label: 'Controls' },
+    { id: 'filter', label: 'Tools' },
+    { id: 'count', label: 'Count' },
     { id: 'pages', label: 'Pages' },
     { id: 'search', label: 'Search' },
     { id: 'group', label: 'Fold' },
@@ -315,7 +316,7 @@ export function createDataGrid(container, config = {}) {
     { id: 'view', label: 'View' },
     { id: 'default', label: 'Default' },
   ];
-  const DEFAULT_DOCK_TOOLS = ['filter', 'pages'];
+  const DEFAULT_DOCK_TOOLS = ['filter', 'count', 'pages'];
   const validDockIds = new Set(ALL_DOCK_TOOLS.map((t) => t.id));
 
   const state = {
@@ -965,12 +966,15 @@ export function createDataGrid(container, config = {}) {
     tFilterBtn.className = `ag-dock-btn${state.drawerOpen || powerCount > 0 || state.selectedIds.size > 0 ? ' active' : ''}`;
     tFilterBtn.textContent = state.selectedIds.size > 0
       ? `Sel (${state.selectedIds.size})`
-      : powerCount > 0 ? `Filter (${powerCount})` : 'Filter';
-    tFilterBtn.setAttribute('aria-label', 'Open controls and filter split pane');
+      : powerCount > 0 ? `Tools (${powerCount})` : 'Tools';
+    tFilterBtn.setAttribute('aria-label', 'Open tools pane');
     tFilterBtn.addEventListener('click', () => {
       state.drawerOpen = !state.drawerOpen;
       state.viewMenuOpen = false;
       state.quickSearchOpen = false;
+      if (state.drawerOpen) {
+        document.dispatchEvent(new CustomEvent('agentmine:tools-toggle', { detail: { open: true } }));
+      }
       render();
     });
 
@@ -1072,8 +1076,13 @@ export function createDataGrid(container, config = {}) {
     tDefaultBtn.setAttribute('aria-label', 'Restore Default View');
     tDefaultBtn.addEventListener('click', () => applyView(DEFAULT_VIEW));
 
+    const tCountEl = document.createElement('span');
+    tCountEl.className = 'ag-dock-count';
+    tCountEl.textContent = `${res.filteredCount}`;
+
     const toolEls = {
       filter: tFilterBtn,
+      count: tCountEl,
       pages: tPagesGroup,
       search: tSearchBtn,
       group: tGroupBtn,
@@ -1164,7 +1173,7 @@ export function createDataGrid(container, config = {}) {
 
       const drawerTitle = document.createElement('span');
       drawerTitle.className = 'ag-drawer-head-title';
-      drawerTitle.textContent = powerCount > 0 ? `Filters (${powerCount})` : 'Filters';
+      drawerTitle.textContent = powerCount > 0 ? `Tools (${powerCount})` : 'Tools';
 
       // Inline resize grip occupying the flexible middle space (saves an entire separate empty row!)
       const handle = document.createElement('div');
@@ -2155,11 +2164,12 @@ export function createDataGrid(container, config = {}) {
       drawerBtn.textContent = pc > 0 ? `Filters (${pc})` : 'Filter';
       drawerBtn.classList.toggle('active', state.drawerOpen || pc > 0);
       tPagesInfo.textContent = `${r.page} / ${r.totalPages}`;
+      tCountEl.textContent = `${r.filteredCount}`;
       tPagesPrev.disabled = r.page <= 1;
       tPagesNext.disabled = r.page >= r.totalPages;
       tFilterBtn.textContent = state.selectedIds.size > 0
         ? `Sel (${state.selectedIds.size})`
-        : pc > 0 ? `Filter (${pc})` : 'Filter';
+        : pc > 0 ? `Tools (${pc})` : 'Tools';
       tFilterBtn.classList.toggle('active', state.drawerOpen || pc > 0 || state.selectedIds.size > 0);
       renderActiveChips();
 
@@ -3336,6 +3346,17 @@ export function createDataGrid(container, config = {}) {
   }
 
   render();
+
+  // Exclusive mobile accordion coordination: opening Nav collapses Tools cleanly
+  if (typeof document !== 'undefined') {
+    document.addEventListener('agentmine:nav-toggle', (e) => {
+      if (e?.detail?.open && state.drawerOpen && container?.offsetParent !== null) {
+        state.drawerOpen = false;
+        syncB2Padding();
+        render();
+      }
+    });
+  }
 
   return {
     setRows(newRows, opts = {}) {

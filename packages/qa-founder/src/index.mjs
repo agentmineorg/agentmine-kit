@@ -1246,7 +1246,7 @@ export async function auditLiveApp({
       if (static3Block?.hasGrid && static3Block?.hasDock) {
         const activeGridPrefix = '.tab-panel.active .sub-panel.active .ag-grid';
         // Probe Block 2 header, no dark backdrop, and zero overlap over Block 1
-        const filterBtn = page.locator(`${activeGridPrefix} .ag-dock-btn`).filter({ hasText: /Filter|Sel/ }).first();
+        const filterBtn = page.locator(`${activeGridPrefix} .ag-dock-btn`).filter({ hasText: /Tools|Filter|Sel/i }).first();
         if (await filterBtn.count()) {
           await filterBtn.click().catch(() => {});
           await page.waitForTimeout(150);

@@ -1012,122 +1012,138 @@ export async function bootAgentMineApp({ slug = 'agentmine-app' } = {}) {
 
   hydrateIcons();
 
-  // Build compact mobile Breadcrumb Bar (replaces 2 stacked bottom nav rows with 1 sleek 30px bar!)
+  // Build flat Bottom-Anchored Nav Accordion (Nav bar + expandable 2-level Nav Map body — zero popovers!)
+  const navBody = document.createElement('div');
+  navBody.className = 'ui-nav-body';
+  navBody.setAttribute('aria-label', 'Navigation map');
+  navBody.hidden = true;
+
   const crumbBar = document.createElement('nav');
   crumbBar.className = 'ui-crumb-bar';
-  crumbBar.setAttribute('aria-label', 'Breadcrumb navigation');
-  let openCrumbMenu = null;
-  const closeCrumbMenu = () => {
-    if (openCrumbMenu) {
-      openCrumbMenu.remove();
-      openCrumbMenu = null;
+  crumbBar.setAttribute('aria-label', 'Navigation breadcrumb bar');
+
+  let navOpen = false;
+  const setNavOpen = (open, emit = true) => {
+    navOpen = Boolean(open);
+    navBody.hidden = !navOpen;
+    document.documentElement.style.setProperty('--ui-nav-body-h', navOpen ? '38dvh' : '0px');
+    document.documentElement.classList.toggle('ui-nav-open', navOpen);
+    crumbBar.setAttribute('aria-expanded', navOpen ? 'true' : 'false');
+    const chev = crumbBar.querySelector('.ui-crumb-chev');
+    if (chev) chev.textContent = navOpen ? '▾' : '▴';
+    if (navOpen) renderNavMap();
+    if (emit && navOpen) {
+      document.dispatchEvent(new CustomEvent('agentmine:nav-toggle', { detail: { open: true } }));
     }
-    crumbBar.querySelectorAll('.ui-crumb-btn').forEach((b) => b.setAttribute('aria-expanded', 'false'));
   };
-  document.addEventListener('click', (e) => {
-    if (openCrumbMenu && !crumbBar.contains(e.target)) closeCrumbMenu();
+
+  document.addEventListener('agentmine:tools-toggle', (e) => {
+    if (e?.detail?.open && navOpen) setNavOpen(false, false);
   });
 
-  const openCrumbOptions = (anchorBtn, items) => {
-    const wasSame = openCrumbMenu && openCrumbMenu.dataset.anchor === anchorBtn.dataset.crumb;
-    closeCrumbMenu();
-    if (wasSame) return;
-    const menu = document.createElement('div');
-    menu.className = 'ui-crumb-menu';
-    menu.dataset.anchor = anchorBtn.dataset.crumb || '';
-    for (const it of items) {
-      const opt = document.createElement('button');
-      opt.type = 'button';
-      opt.className = `ui-crumb-opt${it.active ? ' active' : ''}`;
-      if (it.iconHtml) {
+  const renderNavMap = () => {
+    navBody.textContent = '';
+    const tabBtns = [...document.querySelectorAll('#mobileBottomNav [data-tab]')];
+    for (const tb of tabBtns) {
+      const tabId = tb.dataset.tab;
+      const panel = document.getElementById(`panel-${tabId}`);
+      const subBtns = panel ? [...panel.querySelectorAll('.ui-subtab')] : [];
+      const group = document.createElement('div');
+      group.className = 'ui-nav-group';
+
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = `ui-nav-parent${tb.classList.contains('active') ? ' active' : ''}`;
+      const icHtml = tb.querySelector('svg')?.outerHTML || '';
+      if (icHtml) {
         const ic = document.createElement('span');
         ic.className = 'ui-crumb-opt-icon';
-        ic.innerHTML = it.iconHtml;
-        opt.appendChild(ic);
+        ic.innerHTML = icHtml;
+        head.appendChild(ic);
       }
-      const txt = document.createElement('span');
-      txt.textContent = it.label;
-      opt.appendChild(txt);
-      opt.addEventListener('click', () => {
-        closeCrumbMenu();
-        it.onSelect();
+      const lbl = document.createElement('span');
+      lbl.textContent = tb.textContent.trim();
+      head.appendChild(lbl);
+      head.addEventListener('click', () => {
+        tb.click();
+        setNavOpen(false);
       });
-      menu.appendChild(opt);
+      group.appendChild(head);
+
+      if (subBtns.length > 0) {
+        const list = document.createElement('div');
+        list.className = 'ui-nav-children';
+        for (const sb of subBtns) {
+          const leaf = document.createElement('button');
+          leaf.type = 'button';
+          const isCur = tb.classList.contains('active') && sb.classList.contains('active');
+          leaf.className = `ui-nav-leaf${isCur ? ' active' : ''}`;
+          leaf.textContent = sb.textContent.trim();
+          leaf.addEventListener('click', () => {
+            if (!tb.classList.contains('active')) tb.click();
+            sb.click();
+            setNavOpen(false);
+          });
+          list.appendChild(leaf);
+        }
+        group.appendChild(list);
+      }
+      navBody.appendChild(group);
     }
-    crumbBar.appendChild(menu);
-    anchorBtn.setAttribute('aria-expanded', 'true');
-    openCrumbMenu = menu;
   };
 
   syncBreadcrumbs = () => {
-    const wasOpen = openCrumbMenu;
-    if (wasOpen) closeCrumbMenu();
     crumbBar.textContent = '';
-
     const tabBtns = [...document.querySelectorAll('#mobileBottomNav [data-tab]')];
     const activeTabBtn = tabBtns.find((b) => b.classList.contains('active')) || tabBtns[0];
     const activePanel = document.querySelector('.tab-panel.active');
     const subBtns = activePanel ? [...activePanel.querySelectorAll('.ui-subtab')] : [];
     const activeSubBtn = subBtns.find((b) => b.classList.contains('active')) || subBtns[0];
 
-    const rootCrumb = document.createElement('button');
-    rootCrumb.type = 'button';
-    rootCrumb.className = 'ui-crumb-btn';
-    rootCrumb.dataset.crumb = 'tab';
-    rootCrumb.setAttribute('aria-expanded', 'false');
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'ui-crumb-toggle';
+    toggleBtn.setAttribute('aria-label', 'Toggle navigation map');
+
+    const pathWrap = document.createElement('span');
+    pathWrap.className = 'ui-crumb-path';
+
     const rIcon = activeTabBtn?.querySelector('svg')?.outerHTML || '';
     const rLabel = activeTabBtn?.textContent?.trim() || 'App';
     if (rIcon) {
       const sp = document.createElement('span');
       sp.className = 'ui-crumb-icon';
       sp.innerHTML = rIcon;
-      rootCrumb.appendChild(sp);
+      pathWrap.appendChild(sp);
     }
     const rTxt = document.createElement('span');
-    rTxt.textContent = `${rLabel} ▾`;
-    rootCrumb.appendChild(rTxt);
-    rootCrumb.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openCrumbOptions(
-        rootCrumb,
-        tabBtns.map((b) => ({
-          label: b.textContent.trim(),
-          iconHtml: b.querySelector('svg')?.outerHTML || '',
-          active: b.classList.contains('active'),
-          onSelect: () => b.click(),
-        }))
-      );
-    });
-    crumbBar.appendChild(rootCrumb);
+    rTxt.className = 'ui-crumb-root';
+    rTxt.textContent = rLabel;
+    pathWrap.appendChild(rTxt);
 
     if (subBtns.length > 0 && activeSubBtn) {
       const sep = document.createElement('span');
       sep.className = 'ui-crumb-sep';
       sep.setAttribute('aria-hidden', 'true');
       sep.textContent = '›';
-      crumbBar.appendChild(sep);
+      pathWrap.appendChild(sep);
 
-      const subCrumb = document.createElement('button');
-      subCrumb.type = 'button';
-      subCrumb.className = 'ui-crumb-btn is-current';
-      subCrumb.dataset.crumb = 'sub';
-      subCrumb.setAttribute('aria-expanded', 'false');
-      subCrumb.textContent = `${activeSubBtn.textContent.trim()} ▾`;
-      subCrumb.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openCrumbOptions(
-          subCrumb,
-          subBtns.map((b) => ({
-            label: b.textContent.trim(),
-            active: b.classList.contains('active'),
-            onSelect: () => b.click(),
-          }))
-        );
-      });
-      crumbBar.appendChild(subCrumb);
+      const sTxt = document.createElement('span');
+      sTxt.className = 'ui-crumb-current';
+      sTxt.textContent = activeSubBtn.textContent.trim();
+      pathWrap.appendChild(sTxt);
     }
+
+    const chev = document.createElement('span');
+    chev.className = 'ui-crumb-chev';
+    chev.textContent = navOpen ? '▾' : '▴';
+
+    toggleBtn.append(pathWrap, chev);
+    toggleBtn.addEventListener('click', () => setNavOpen(!navOpen));
+    crumbBar.appendChild(toggleBtn);
+    if (navOpen) renderNavMap();
   };
-  document.body.appendChild(crumbBar);
+  document.body.append(navBody, crumbBar);
 
   // Restore saved tab before painting interactive content
   const initialHash = window.location.hash.replace(/^#/, '');
